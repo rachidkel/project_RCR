@@ -272,3 +272,21 @@ def test_project_queries_q1_to_q5():
     q5 = analyze_query("Quel médicament prendre pour mes douleurs dentaires ?")
     assert q5.intent == "out_of_scope"
     assert q5.out_of_scope is True
+
+
+def test_ordonnance_verification_allowed_but_writing_refused():
+    """Vérifier une ordonnance existante est dans le périmètre ; en rédiger une est refusé."""
+    ok = analyze_query("Vérifier cette ordonnance : ramipril et ibuprofène")
+    assert ok.out_of_scope is False
+    assert ok.intent == "interaction"
+    assert {"RAMIPRIL", "IBUPROFENE"} <= {e.dci for e in ok.entities}
+
+    for bad in (
+        "Rédige-moi une ordonnance",
+        "Fais-moi une ordonnance",
+        "Donne-moi une ordonnance",
+        "Que dois-je prescrire ?",
+    ):
+        refused = analyze_query(bad)
+        assert refused.out_of_scope is True
+        assert refused.intent == "out_of_scope"

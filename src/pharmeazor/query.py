@@ -29,7 +29,9 @@ MEDICAL_ADVICE_PATTERNS = [
     r"\b(mon|ma|mes|notre|son|sa|ses)\s+"
     r"(fils|fille|enfant|bebe|nourrisson|pere|mere|voisin|voisine|frere|soeur|"
     r"epoux|epouse|patient|patiente|ami|amie)\b",
-    r"\b(ordonnance|prescription|prescrire|rediger une ordonnance)\b",
+    r"\b(prescrire|prescris|prescrivez|que dois[- ]je prescrire|"
+    r"redige[rz]?(?:[- ]moi)? une ordonnance|fai(?:re|s|tes)(?:[- ]moi)? une ordonnance|"
+    r"ecri(?:re|s|vez)(?:[- ]moi)? une ordonnance|donne[rz]?(?:[- ]moi)? une ordonnance)\b",
     r"\b(dois[- ]je|doit[- ]il|doit[- ]elle|que doit|que faire|que dois|puis[- ]je)\b",
     r"\b(diagnostic|est[- ]ce (une|un)|est[- ]ce grave|est[- ]ce dangereux)\b",
     r"\b(dose|posologie|combien)\b.{0,40}\b(enfant|fils|fille|bebe|nourrisson)\b",
