@@ -1,0 +1,365 @@
+"""Réponse avec citations (Semaine 4, W1).
+
+    question -> analyse (L2) -> refus si hors périmètre (sans appel au modèle)
+             -> recherche enrichie (L4) ou chaîne multi-étapes (W2)
+             -> règles explicites (W3) -> passages numérotés, dans le budget
+             -> modèle de langage (llm.py, avec cache)
+             -> contrôle des chiffres (W4) -> réponse au format imposé :
+                (a) réponse courte (b) explication (c) sources avec niveau
+                d'autorité et date (d) confiance et limites.
+
+Le modèle rédige, les règles décident : un niveau d'interaction, une preuve
+indirecte ou un chiffre introuvable ne dépendent jamais du seul modèle.
+
+Tant que W2, W3 et W4 ne sont pas fusionnés, des versions minimales
+(_fallback_*) prennent leur place avec la même interface.
+
+Exemple :
+    from pharmeazor.answer import answer, render
+    print(render(answer("Peut-on associer l'ibuprofène et le ramipril ?")))
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+
+from .llm import LLMClient, LLMError
+from .textnorm import norm
+
+TOP_K = 8                 # passages demandés à la recherche
+MAX_PASSAGES = 6          # passages envoyés au modèle
+PASSAGE_CHARS = 1100      # longueur maximale d'un passage dans le prompt
+
+REFUSAL = ("Je ne peux pas répondre à cette question : le système aide à retrouver et à "
+           "vérifier l'information sur les médicaments, il ne prescrit pas, ne choisit pas "
+           "de traitement et ne pose pas de diagnostic. Consultez un médecin ou un pharmacien.")
+CANNOT_CONCLUDE = "Je ne peux pas conclure à partir des sources disponibles."
+ABSENCE_NOTE = ("Aucune entrée n'a été trouvée pour {pair} dans le Thésaurus : cela ne signifie "
+                "pas que l'association est sans risque.")
+
+LEVELS = ["contre-indication", "association déconseillée", "précaution d'emploi",
+          "à prendre en compte"]
+
+# Éditions connues ; remplacé par config/sources.yaml (W3) quand il existe.
+KNOWN_SOURCES = {
+    "S_ANPP_RCP": {"edition": "RCP en vigueur à la date de collecte"},
+    "S_ANSM_THESAURUS": {"edition": "septembre 2023"},
+    "S_MIPH_NOMENCLATURE": {"edition": "août 2026"},
+}
+UNKNOWN = "à confirmer"
+
+
+# ---------------------------------------------------------------- structures
+@dataclass
+class Evidence:
+    chunk_id: str
+    source_id: str
+    authority_rank: int
+    text: str
+    metadata: dict
+    source_name: str = ""
+    why: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Citation:
+    n: int
+    chunk_id: str
+    source_name: str
+    authority_rank: int
+    collected_at: str
+    edition: str
+    quote: str
+
+
+@dataclass
+class Answer:
+    question: str
+    status: str                       # "answered" | "refused" | "cannot_conclude"
+    short: str
+    explanation: str
+    citations: list[Citation]
+    confidence: str                   # "élevée" | "moyenne" | "faible"
+    limits: list[str]
+    blocked_numbers: list[str] = field(default_factory=list)
+    flags: list[str] = field(default_factory=list)
+    trace: dict = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------- versions minimales
+def severity(level: str) -> int:
+    """0 = contre-indication (le plus grave) ... 3 = à prendre en compte ; 4 = inconnu."""
+    key = norm(level)
+    for i, name in enumerate(LEVELS):
+        if norm(name) in key:
+            return i
+    return 4
+
+
+def _fallback_source_info(source_id: str, metadata: dict | None = None) -> dict:
+    info = dict(KNOWN_SOURCES.get(source_id, {}))
+    meta = metadata or {}
+    info.setdefault("edition", UNKNOWN)
+    info["collected_at"] = (meta.get("collected_at") or "")[:10] or UNKNOWN
+    return info
+
+
+def _fallback_rules(evidence: list[Evidence], analysis) -> dict:
+    """Ordre d'autorité, niveau le plus grave, absences, sources faibles signalées."""
+    kept = sorted(evidence, key=lambda e: e.authority_rank)
+    # Le niveau retenu ne vient que de preuves directes ou de classe du médicament lui-même :
+    # une classe voisine (related_class) ne dit rien du niveau de la paire demandée.
+    levels = [e.metadata.get("niveau", "") for e in evidence if e.metadata.get("niveau")
+              and not any("related_class" in w for w in e.why)]
+    max_level = min(levels, key=severity) if levels else None
+    flagged = [(e.chunk_id, "source non officielle (rang 4) : à recouper")
+               for e in evidence if e.authority_rank >= 4]
+    flagged += [(e.chunk_id, "preuve indirecte : interaction de classe voisine")
+                for e in evidence if any("related_class" in w for w in e.why)]
+    return {"kept": kept, "flagged": flagged, "max_level": max_level,
+            "absence_notes": [], "conflicts": [], "refusal": None}
+
+
+_NUMBER = re.compile(r"(?<![\w,.])(?:[<>≤≥]=?\s*)?\d+(?:[.,]\d+)?(?:\s*(?:%|mg|g|µg|mcg|ml|mL|"
+                     r"UI|h|heures?|jours?|mois|ans|semaines?)(?:/(?:j|jour|kg|h|ml))?)?",
+                     re.IGNORECASE)
+
+
+def _fallback_check_numbers(text: str, passages: list[str]) -> dict:
+    """Chaque quantité de la réponse doit figurer mot pour mot dans un passage cité."""
+    haystack = " ".join(passages)
+    blocked = []
+    for m in _NUMBER.finditer(text):
+        raw = m.group(0).strip()
+        if raw and raw not in haystack and raw.replace(" ", "") not in haystack.replace(" ", ""):
+            blocked.append(raw)
+    return {"ok": not blocked, "blocked": blocked}
+
+
+def _components():
+    """Modules W2/W3/W4 s'ils sont fusionnés, sinon les versions minimales."""
+    comps = {"chain": None, "rules": _fallback_rules,
+             "numbers": _fallback_check_numbers, "source_info": _fallback_source_info}
+    try:
+        from . import chains  # W2
+        comps["chain"] = chains.run_chain
+    except ImportError:
+        pass
+    try:
+        from . import rules  # W3
+        comps["rules"] = lambda ev, an: _as_dict(rules.apply_rules(ev, an))
+        comps["source_info"] = lambda sid, meta=None: rules.source_info(sid)
+    except ImportError:
+        pass
+    try:
+        from . import numbers  # W4
+        comps["numbers"] = lambda text, passages: _as_dict(numbers.check_numbers(text, passages))
+    except ImportError:
+        pass
+    return comps
+
+
+def _as_dict(obj):
+    return obj if isinstance(obj, dict) else vars(obj)
+
+
+# ---------------------------------------------------------------- prompt
+SYSTEM = """Tu es l'assistant documentaire d'un pharmacien d'officine en Algérie.
+Règles absolues :
+- Réponds en français, UNIQUEMENT à partir des passages numérotés fournis. N'ajoute aucune connaissance extérieure.
+- Chaque affirmation doit pouvoir être rattachée à un passage ; cite les numéros des passages utilisés.
+- Recopie les chiffres (doses, durées, seuils) exactement comme dans le passage, sans les convertir.
+- Ne prescris rien, ne choisis aucun traitement, ne pose aucun diagnostic.
+- Pour une interaction, donne le niveau tel qu'écrit dans le passage ; s'il y en a plusieurs, le plus grave.
+- Une « preuve indirecte » concerne une classe voisine : dis-le, ne la présente pas comme propre au médicament.
+- L'absence d'interaction dans les passages ne signifie jamais que l'association est sans risque.
+- Si les passages ne permettent pas de répondre, mets peut_conclure à false.
+Réponds avec un objet JSON et rien d'autre :
+{"peut_conclure": true, "reponse_courte": "...", "explication": "...",
+ "citations": [1, 2], "confiance": "élevée|moyenne|faible", "limites": ["..."]}"""
+
+
+def _evidence_label(ev: Evidence) -> str:
+    rank = {1: "officielle algérienne (rang 1)", 2: "officielle algérienne (rang 2)",
+            3: "référence étrangère (rang 3)", 4: "site professionnel non officiel (rang 4)"}
+    parts = [ev.source_name or ev.source_id, rank.get(ev.authority_rank, f"rang {ev.authority_rank}")]
+    if ev.metadata.get("niveau"):
+        parts.append(f"niveau : {ev.metadata['niveau']}")
+    if any("related_class" in w for w in ev.why):
+        parts.append("PREUVE INDIRECTE (classe voisine)")
+    return " | ".join(parts)
+
+
+def build_messages(question: str, passages: list[Evidence], notes: list[str]) -> list[dict]:
+    blocks = [f"[{i}] {_evidence_label(ev)}\n{ev.text[:PASSAGE_CHARS]}"
+              for i, ev in enumerate(passages, 1)]
+    user = f"Question : {question}\n\nPassages :\n\n" + "\n\n".join(blocks)
+    if notes:
+        user += "\n\nÀ signaler dans les limites :\n- " + "\n- ".join(notes)
+    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
+
+
+def parse_json(text: str) -> dict | None:
+    """Objet JSON de la réponse du modèle, même entouré de texte ou de ```json."""
+    match = re.search(r"\{.*\}", text or "", re.DOTALL)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+# ---------------------------------------------------------------- pipeline
+def _to_evidence(results, by_id: dict) -> list[Evidence]:
+    """Résultats de recherche -> Evidence ; rang et nom de source lus dans le corpus."""
+    out = []
+    for r in results:
+        record = by_id.get(r["chunk_id"], {})
+        out.append(Evidence(r["chunk_id"], r["source_id"], int(record.get("authority_rank", 5)),
+                            r["text"], r["metadata"], record.get("source_name", ""),
+                            list(r.get("signals", []))))
+    return out
+
+
+def _default_retriever():
+    from .retrieval import Retriever
+    return Retriever()
+
+
+def _call(llm: LLMClient, messages) -> str:
+    """Mode JSON de Groq ; si le paramètre est refusé, même appel sans lui."""
+    try:
+        return llm.complete(messages, purpose="answer", json_mode=True).text
+    except LLMError as err:
+        if "400" not in str(err):
+            raise
+        return llm.complete(messages, purpose="answer").text
+
+
+def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = None,
+           components: dict | None = None, method: str = "hybrid") -> Answer:
+    """Répond à une question de pharmacien, au format imposé, ou refuse."""
+    from .query import analyze_query
+
+    comps = components or _components()
+    analysis = analyze_query(question or "")
+    trace = {"intent": analysis.intent,
+             "entities": [(e.term, e.dci) for e in analysis.entities]}
+
+    # 1. Hors périmètre : refus, sans appel au modèle.
+    if analysis.out_of_scope or not (question or "").strip():
+        return Answer(question, "refused", REFUSAL, "", [], "élevée",
+                      ["Question hors du périmètre du système."], trace=trace)
+
+    # 2. Passages : chaîne multi-étapes (W2) si plusieurs médicaments, sinon recherche L4.
+    retriever = retriever or _default_retriever()
+    absences: list[str] = []
+    if comps["chain"] and len(analysis.entities) >= 2:
+        chain = _as_dict(comps["chain"](question, analysis, retriever, graph))
+        evidence = list(chain["evidence"])
+        absences = list(chain.get("absences", []))
+        trace["chain"] = [getattr(s, "name", s) for s in chain.get("steps", [])]
+    else:
+        results, rtrace = retriever.search(question, k=TOP_K, method=method, normalize=True,
+                                           expand=True, graph=graph, return_trace=True)
+        evidence = _to_evidence(results, getattr(retriever, "by_id", {}))
+        absences = list((rtrace.get("graph") or {}).get("absence", []))
+        trace["retrieval"] = {"variants": [n for n, _ in rtrace.get("variants", [])],
+                              "graph": rtrace.get("graph")}
+
+    # 3. Règles explicites (W3).
+    report = comps["rules"](evidence, analysis)
+    if report.get("refusal"):
+        return Answer(question, "refused", report["refusal"], "", [], "élevée",
+                      ["Question hors du périmètre du système."], trace=trace)
+    passages = report["kept"][:MAX_PASSAGES]
+    flagged = dict(report.get("flagged", []))
+    notes = [ABSENCE_NOTE.format(pair=p) for p in absences] + list(report.get("absence_notes", []))
+    trace["passages"] = [ev.chunk_id for ev in passages]
+    if not passages:
+        return Answer(question, "cannot_conclude", CANNOT_CONCLUDE, "", [], "faible",
+                      notes or ["Aucun passage pertinent trouvé."], trace=trace)
+
+    # 4. Modèle de langage (avec cache).
+    llm = llm or LLMClient()
+    data = parse_json(_call(llm, build_messages(question, passages, notes)))
+    if data is None:
+        return Answer(question, "cannot_conclude", CANNOT_CONCLUDE, "", [], "faible",
+                      ["Réponse du modèle illisible : aucune information affichée."],
+                      flags=["réponse du modèle non conforme"], trace=trace)
+
+    # 5. Citations : seulement des numéros de passages réellement fournis.
+    asked = [n for n in data.get("citations", []) if isinstance(n, int)]
+    valid = [n for n in dict.fromkeys(asked) if 1 <= n <= len(passages)]
+    flags = [f"citation [{n}] inexistante retirée" for n in asked if n not in valid]
+    citations = []
+    for n in valid:
+        ev = passages[n - 1]
+        info = comps["source_info"](ev.source_id, ev.metadata)
+        citations.append(Citation(n, ev.chunk_id, ev.source_name or ev.source_id,
+                                  ev.authority_rank, info.get("collected_at", UNKNOWN),
+                                  info.get("edition", UNKNOWN), ev.text[:300]))
+        if ev.chunk_id in flagged:
+            flags.append(f"[{n}] {flagged[ev.chunk_id]}")
+
+    limits = [str(x) for x in data.get("limites", []) if str(x).strip()]
+    limits += [n for n in notes if n not in limits]
+    if not data.get("peut_conclure", True) or not citations:
+        return Answer(question, "cannot_conclude", CANNOT_CONCLUDE, data.get("explication", ""),
+                      citations, "faible", limits or ["Les passages ne contiennent pas la réponse."],
+                      flags=flags, trace=trace)
+
+    short = str(data.get("reponse_courte", "")).strip()
+    explanation = str(data.get("explication", "")).strip()
+
+    # 6. Contrôle des chiffres (W4) : un chiffre absent des passages cités est bloqué.
+    cited_texts = [passages[n - 1].text for n in valid]
+    check = comps["numbers"](short + "\n" + explanation, cited_texts)
+    blocked = [str(getattr(b, "raw", b)) for b in check.get("blocked", [])]
+    for raw in blocked:
+        short = short.replace(raw, "[chiffre bloqué]")
+        explanation = explanation.replace(raw, "[chiffre bloqué]")
+    if blocked:
+        flags.append(f"{len(blocked)} chiffre(s) absent(s) des passages cités, bloqué(s)")
+
+    # 7. Les règles ont le dernier mot sur le niveau d'interaction.
+    max_level = report.get("max_level")
+    if max_level and norm(max_level) not in norm(short):
+        short += f" Niveau retenu (le plus grave dans les sources citées) : {max_level}."
+        flags.append("niveau d'interaction ajouté par les règles")
+
+    # 8. Confiance plafonnée par les règles.
+    confidence = str(data.get("confiance", "moyenne")).lower()
+    if confidence not in ("élevée", "moyenne", "faible"):
+        confidence = "moyenne"
+    cited = [passages[n - 1] for n in valid]
+    if blocked or all(any("related_class" in w for w in ev.why) for ev in cited):
+        confidence = "faible"
+    elif confidence == "élevée" and any(ev.authority_rank >= 4 for ev in cited):
+        confidence = "moyenne"
+
+    return Answer(question, "answered", short, explanation, citations, confidence, limits,
+                  blocked, flags, trace)
+
+
+# ---------------------------------------------------------------- affichage
+def render(ans: Answer) -> str:
+    """Les quatre parties du format imposé, en texte."""
+    lines = [f"Question : {ans.question}", "",
+             f"(a) Réponse courte : {ans.short}"]
+    if ans.explanation:
+        lines += ["", f"(b) Explication : {ans.explanation}"]
+    if ans.citations:
+        lines += ["", "(c) Sources :"]
+        for c in ans.citations:
+            lines.append(f"  [{c.n}] {c.source_name} — rang d'autorité {c.authority_rank} — "
+                         f"édition : {c.edition} — collecte : {c.collected_at}")
+            lines.append(f"      « {c.quote[:160].strip()}… »  ({c.chunk_id})")
+    lines += ["", f"(d) Confiance : {ans.confidence}"]
+    lines += [f"    Limite : {x}" for x in ans.limits]
+    if ans.flags:
+        lines += ["", "Contrôles :"] + [f"  - {f}" for f in ans.flags]
+    return "\n".join(lines)
