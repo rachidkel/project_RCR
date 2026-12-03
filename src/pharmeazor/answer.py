@@ -183,7 +183,7 @@ def _components():
     try:
         from . import rules  # W3
         comps["rules"] = lambda ev, an: _as_dict(rules.apply_rules(ev, an))
-        comps["source_info"] = lambda sid, meta=None: rules.source_info(sid)
+        comps["source_info"] = lambda sid, meta=None: rules.source_info(sid, meta)
     except ImportError:
         pass
     try:
@@ -320,6 +320,7 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
         chain = _as_dict(comps["chain"](question, analysis, retriever, graph))
         evidence = list(chain["evidence"])
         absences = list(chain.get("absences", []))
+        related = list(chain.get("related", []))
         trace["chain"] = [getattr(s, "name", s) for s in chain.get("steps", [])]
     else:
         results, rtrace = retriever.search(question, k=TOP_K, method=method, normalize=True,
@@ -393,7 +394,8 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
         flags.append(f"{len(blocked)} chiffre(s) absent(s) des passages cités, bloqué(s)")
 
     # 7. Les règles ont le dernier mot sur le niveau d'interaction.
-    max_level = report.get("max_level")
+    # (seulement pour une question d'interaction : une question de dosage n'a pas de niveau).
+    max_level = report.get("max_level") if analysis.intent in INTERACTION_INTENTS else None
     if max_level and norm(max_level) not in norm(short):
         short += f" Niveau retenu (le plus grave dans les sources citées) : {max_level}."
         flags.append("niveau d'interaction ajouté par les règles")

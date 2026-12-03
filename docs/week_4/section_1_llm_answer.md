@@ -54,6 +54,8 @@ Les tests avec un modèle simulé passaient tous. Les premières réponses du vr
 
 **Le modèle ignorait les preuves indirectes.** Avec deux passages indirects, il concluait qu'il n'existait « aucune donnée directe ou indirecte ». Le prompt reçoit maintenant, en cas d'absence, une note qui nomme les classes voisines et la classe qui les relie.
 
+Un cinquième défaut est apparu plus tard, en branchant sur `answer()` des versions d'essai des modules W2, W3 et W4 : à une question de dosage sur le paracétamol, les règles ajoutaient « Niveau retenu : précaution d'emploi », tiré d'un passage du Thésaurus remonté par la recherche. Le niveau d'interaction n'est désormais ajouté que pour une question d'interaction. Le même essai a montré deux branchements incomplets, corrigés aussi : la date de collecte propre à chaque RCP de l'ANPP n'était pas transmise au module des sources (W3), et les classes voisines renvoyées par la chaîne (W2) n'étaient pas lues.
+
 Résultat sur la question de mission : le système dit qu'il n'existe pas d'entrée directe pour amlodipine + AINS dans le Thésaurus, cite les six interactions de classe (AINS avec bêta-bloquants, ARA II et IEC), précise qu'elles ne prouvent pas la même interaction avec l'amlodipine, signale chaque citation comme preuve indirecte, et donne une confiance faible.
 
 ## Ce qui reste imparfait
@@ -71,7 +73,7 @@ Les dates de collecte s'affichent « à confirmer » pour toutes les sources sau
 
 ## Vérification
 
-`tests/test_llm.py` (12 tests) et `tests/test_answer.py` (25 tests) tournent sans réseau : un faux Groq simule succès, quota dépassé, clé invalide, panne et réponse coupée ; un faux modèle renvoie des réponses correctes, illisibles, avec un chiffre inventé ou une citation inexistante. Un test passe une vraie question dans le vrai corpus. La suite complète passe (120 tests).
+`tests/test_llm.py` (12 tests) et `tests/test_answer.py` (28 tests) tournent sans réseau : un faux Groq simule succès, quota dépassé, clé invalide, panne et réponse coupée ; un faux modèle renvoie des réponses correctes, illisibles, avec un chiffre inventé ou une citation inexistante. Un test passe une vraie question dans le vrai corpus. La suite complète passe (123 tests).
 
 ```bash
 python -m pytest tests/test_llm.py tests/test_answer.py -v

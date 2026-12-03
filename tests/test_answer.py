@@ -228,6 +228,35 @@ def test_absence_is_never_presented_as_safety():
     assert note in llm.calls[0]["messages"][1]["content"]
 
 
+# ---------------------------------------------------------------- branchements W2 / W3
+def test_chain_results_are_used_with_their_absences_and_related_classes():
+    def fake_chain(question, analysis, retriever, graph):
+        ev = A.Evidence("thesaurus:ains:56:13", "S_ANSM_THESAURUS", 3, "AINS + IEC — Précaution "
+                        "d'emploi.", {"niveau": "Précaution d'emploi"}, "Thésaurus",
+                        ["graph:related_class@1"])
+        return {"steps": [], "evidence": [ev], "absences": ["amlodipine + AINS"],
+                "related": [{"via": "ANTIHYPERTENSEURS SAUF ALPHA-BLOQUANTS", "class": "IEC"}]}
+    llm = FakeLLM(good())
+    comps = dict(COMPONENTS, chain=fake_chain)
+    A.answer("Peut-on associer l'amlodipine avec les AINS ?", retriever=FakeRetriever([]),
+             llm=llm, components=comps)
+    user = llm.calls[0]["messages"][1]["content"]
+    assert "Pas d'entrée directe pour amlodipine + AINS" in user and "(IEC)" in user
+
+
+def test_source_info_receives_the_passage_metadata():
+    seen = []
+    comps = dict(COMPONENTS, source_info=lambda sid, meta=None: seen.append(meta) or {})
+    A.answer(Q, retriever=FakeRetriever([RCP]), llm=FakeLLM(good()), components=comps)
+    assert seen and seen[0].get("collected_at", "").startswith("2026-11-20")
+
+
+def test_no_interaction_level_is_added_to_a_dosage_answer():
+    ans = A.answer(DOSE_Q, retriever=FakeRetriever([THES, RCP]), components=COMPONENTS,
+                   llm=FakeLLM(good(reponse_courte="Posologie : 400 mg.", citations=[1, 2])))
+    assert ans.status == "answered" and "Niveau retenu" not in ans.short
+
+
 # ---------------------------------------------------------------- cas limites
 def test_model_says_it_cannot_conclude():
     ans, _ = ask(good(peut_conclure=False, citations=[]))
