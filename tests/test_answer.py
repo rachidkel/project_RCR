@@ -8,6 +8,7 @@ from pharmeazor.config import INDEX_DIR
 from pharmeazor.llm import MAX_PROMPT_TOKENS, LLMError, LLMResult, estimate_tokens
 
 Q = "Peut-on associer l'ibuprofène et le ramipril ?"
+DOSE_Q = "Quel est le dosage disponible du paracétamol ?"
 
 
 class FakeLLM:
@@ -122,6 +123,80 @@ def test_number_copied_from_the_passage_is_kept():
     assert ans.blocked_numbers == [] and "1200 mg" in ans.short
 
 
+def test_passage_references_are_not_numbers():
+    # Vu avec le vrai modèle : « Les deux passages ([4] et [5]) » était bloqué.
+    ans, _ = ask(good(explication="Les deux passages [1] et [2], puis [1]-[2] et les "
+                                  "passages 1 et 2, le disent.", citations=[1, 2]))
+    assert ans.blocked_numbers == []
+    assert "[1] et [2]" in ans.explanation
+
+
+def test_references_without_brackets_are_not_numbers():
+    # Vu avec le vrai modèle : « Les deux passages (3 et 4) » était bloqué.
+    ans, _ = ask(good(explication="Les deux passages (1 et 2) et le passage 2 le disent.",
+                      citations=[1, 2]))
+    assert ans.blocked_numbers == []
+    assert "(1 et 2)" in ans.explanation
+
+
+def test_case_and_spacing_do_not_block_a_copied_dosage():
+    # Vu avec le vrai modèle : « 500 mg » bloqué alors que le registre écrit « 500MG ».
+    reg = result("nomenclature:paracetamol", "S_MIPH_NOMENCLATURE",
+                 "PARACETAMOL — dosages : 500MG, 1G, 2,4%", 2)
+    ans, _ = ask(good(reponse_courte="Dosages : 500 mg, 1 g et 2,4 %.", citations=[1]),
+                 results=(reg,), question=DOSE_Q)
+    assert ans.status == "answered" and ans.blocked_numbers == []
+
+
+def test_a_converted_dosage_is_still_blocked():
+    reg = result("nomenclature:paracetamol", "S_MIPH_NOMENCLATURE", "PARACETAMOL — 500MG", 2)
+    ans, _ = ask(good(reponse_courte="Dosage : 0,5 g.", citations=[1]), results=(reg,),
+                 question=DOSE_Q)
+    assert ans.blocked_numbers == ["0,5 g"]
+
+
+def test_masking_only_touches_the_blocked_number():
+    text = A.mask_numbers("Voir [3] : 3 prises, 13 jours, 3,5 mg, puis 3.", ["3"])
+    assert text == "Voir [3] : [chiffre bloqué] prises, 13 jours, 3,5 mg, puis [chiffre bloqué]."
+
+
+def test_most_relevant_passages_are_kept_before_sorting_by_authority():
+    # Vu avec le vrai modèle : des RCP de rang 1 peu pertinents chassaient le Thésaurus.
+    relevant = [result(f"thesaurus:{i}", "S_ANSM_THESAURUS", f"AINS + classe {i}", 3)
+                for i in range(6)]
+    late_rcp = result("anpp:late:4.5", "S_ANPP_RCP", "Interactions : CYP3A4.", 1)
+    _, llm = ask(good(), results=relevant + [late_rcp])
+    user = llm.calls[0]["messages"][1]["content"]
+    assert "CYP3A4" not in user and "AINS + classe 5" in user
+
+
+def test_registries_are_not_sent_for_an_interaction_question():
+    # Vu avec le vrai modèle : nomenclature:ramipril occupait une place sur 6.
+    _, llm = ask(good(), results=(THES, PHARMNET))
+    assert "IBUPROFENE 400MG" not in llm.calls[0]["messages"][1]["content"]
+
+
+def test_graph_evidence_comes_first_for_an_interaction_question():
+    # Vu avec le vrai modèle : 4 RCP sur le CYP3A4 chassaient les preuves du graphe.
+    rcps = [result(f"anpp:a:{i}", "S_ANPP_RCP", f"Interactions CYP3A4 {i}.", 1, [f"raw@{i}"])
+            for i in range(6)]
+    graph = [result(f"thesaurus:g:{i}", "S_ANSM_THESAURUS", f"AINS + IEC {i}", 3,
+                    [f"graph:related_class@{i}"], niveau="Précaution d'emploi") for i in range(4)]
+    _, llm = ask(good(), results=rcps + graph)
+    user = llm.calls[0]["messages"][1]["content"]
+    assert all(f"AINS + IEC {i}" in user for i in range(4))
+
+
+def test_absence_with_related_classes_is_explained_to_the_model():
+    related = [{"via": "ANTIHYPERTENSEURS SAUF ALPHA-BLOQUANTS", "class": "IEC"},
+               {"via": "ANTIHYPERTENSEURS SAUF ALPHA-BLOQUANTS", "class": "ARA II"},
+               {"via": "ANTIHYPERTENSEURS SAUF ALPHA-BLOQUANTS", "class": "IEC"}]
+    notes = A._related_notes(["amlodipine + AINS"], related)
+    assert len(notes) == 1
+    assert "IEC, ARA II" in notes[0] and "pas des interactions propres" in notes[0]
+    assert A._related_notes([], related) == []
+
+
 def test_rules_add_the_interaction_level_if_the_model_omits_it():
     ans, _ = ask(good(reponse_courte="Association possible.", citations=[2]))
     assert "Précaution d'emploi" in ans.short
@@ -140,7 +215,8 @@ def test_indirect_evidence_never_sets_the_retained_level():
 
 
 def test_unofficial_source_caps_confidence_and_is_flagged():
-    ans, _ = ask(good(citations=[1]), results=(PHARMNET,))
+    ans, _ = ask(good(reponse_courte="Dosage : 400MG.", citations=[1]), results=(PHARMNET,),
+                 question=DOSE_Q)
     assert ans.confidence == "moyenne"
     assert any("rang 4" in f for f in ans.flags)
 

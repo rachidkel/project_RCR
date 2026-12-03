@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from .llm import LLMClient, LLMError
 from .textnorm import norm
 
-TOP_K = 8                 # passages demandés à la recherche
+TOP_K = 12                # passages demandés à la recherche (6 au plus envoyés au modèle)
 MAX_PASSAGES = 6          # passages envoyés au modèle
 PASSAGE_CHARS = 1100      # longueur maximale d'un passage dans le prompt
 
@@ -37,6 +37,12 @@ REFUSAL = ("Je ne peux pas répondre à cette question : le système aide à ret
 CANNOT_CONCLUDE = "Je ne peux pas conclure à partir des sources disponibles."
 ABSENCE_NOTE = ("Aucune entrée n'a été trouvée pour {pair} dans le Thésaurus : cela ne signifie "
                 "pas que l'association est sans risque.")
+
+REGISTRY_PREFIXES = ("nomenclature", "nomenclature_dz", "pharmnet", "dwa")
+INTERACTION_INTENTS = {"interaction", "contraindication"}
+RELATED_NOTE = ("Pas d'entrée directe pour {pair}. Les passages marqués PREUVE INDIRECTE portent "
+                "sur des classes voisines ({classes}), rattachées par la classe {via} : ce sont des "
+                "interactions de classe, pas des interactions propres à ce médicament.")
 
 LEVELS = ["contre-indication", "association déconseillée", "précaution d'emploi",
           "à prendre en compte"]
@@ -107,6 +113,9 @@ def _fallback_source_info(source_id: str, metadata: dict | None = None) -> dict:
 
 def _fallback_rules(evidence: list[Evidence], analysis) -> dict:
     """Ordre d'autorité, niveau le plus grave, absences, sources faibles signalées."""
+    # Les registres ne contiennent aucune information d'interaction : inutiles ici.
+    if getattr(analysis, "intent", None) in INTERACTION_INTENTS:
+        evidence = [e for e in evidence if e.chunk_id.split(":", 1)[0] not in REGISTRY_PREFIXES]
     kept = sorted(evidence, key=lambda e: e.authority_rank)
     # Le niveau retenu ne vient que de preuves directes ou de classe du médicament lui-même :
     # une classe voisine (related_class) ne dit rien du niveau de la paire demandée.
@@ -126,15 +135,40 @@ _NUMBER = re.compile(r"(?<![\w,.])(?:[<>≤≥]=?\s*)?\d+(?:[.,]\d+)?(?:\s*(?:%|
                      re.IGNORECASE)
 
 
+_REFS = re.compile(r"\[\d+(?:\s*[-–,;]\s*\d+)*\]"
+                   r"|\bpassages?\s*\(?\s*\[?\d+\]?(?:\s*(?:,|et|à|-|–)\s*\[?\d+\]?)*\s*\)?",
+                   re.IGNORECASE)
+
+
+def strip_references(text: str) -> str:
+    """Retire les renvois aux passages ([1], [1]-[4], « passages 5 et 6 ») : ce ne sont pas
+    des chiffres médicaux."""
+    return _REFS.sub(" ", text or "")
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", text).lower()
+
+
 def _fallback_check_numbers(text: str, passages: list[str]) -> dict:
-    """Chaque quantité de la réponse doit figurer mot pour mot dans un passage cité."""
-    haystack = " ".join(passages)
+    """Chaque quantité de la réponse doit figurer dans un passage cité, à la casse et aux
+    espaces près (« 500 mg » = « 500MG ») ; une conversion (« 0,5 g ») reste bloquée."""
+    haystack = _squash(" ".join(passages))
     blocked = []
-    for m in _NUMBER.finditer(text):
+    for m in _NUMBER.finditer(strip_references(text)):
         raw = m.group(0).strip()
-        if raw and raw not in haystack and raw.replace(" ", "") not in haystack.replace(" ", ""):
+        if raw and _squash(raw) not in haystack and raw not in blocked:
             blocked.append(raw)
     return {"ok": not blocked, "blocked": blocked}
+
+
+def mask_numbers(text: str, blocked: list[str]) -> str:
+    """Remplace chaque quantité bloquée là où elle apparaît comme nombre isolé, jamais à
+    l'intérieur d'un autre nombre, d'un mot ou d'un renvoi [n]."""
+    for raw in sorted(blocked, key=len, reverse=True):
+        pattern = r"(?<![\w,.\[])" + re.escape(raw) + r"(?![\w\]]|[.,]\d)"
+        text = re.sub(pattern, "[chiffre bloqué]", text)
+    return text
 
 
 def _components():
@@ -172,9 +206,11 @@ Règles absolues :
 - Recopie les chiffres (doses, durées, seuils) exactement comme dans le passage, sans les convertir.
 - Ne prescris rien, ne choisis aucun traitement, ne pose aucun diagnostic.
 - Pour une interaction, donne le niveau tel qu'écrit dans le passage ; s'il y en a plusieurs, le plus grave.
+- Ne généralise jamais au-delà des passages (autres formes, dosages, populations) : si un passage ne le dit pas, ne l'écris pas.
 - Une « preuve indirecte » concerne une classe voisine : dis-le, ne la présente pas comme propre au médicament.
+- Si seules des preuves indirectes existent, réponds quand même : dis qu'il n'y a pas d'entrée directe, puis ce que disent les classes voisines, avec une confiance faible.
 - L'absence d'interaction dans les passages ne signifie jamais que l'association est sans risque.
-- Si les passages ne permettent pas de répondre, mets peut_conclure à false.
+- Mets peut_conclure à false seulement si aucun passage n'est pertinent pour la question.
 Réponds avec un objet JSON et rien d'autre :
 {"peut_conclure": true, "reponse_courte": "...", "explication": "...",
  "citations": [1, 2], "confiance": "élevée|moyenne|faible", "limites": ["..."]}"""
@@ -224,6 +260,28 @@ def _to_evidence(results, by_id: dict) -> list[Evidence]:
     return out
 
 
+def _graph_priority(ev: Evidence) -> int:
+    """0 = preuve directe du graphe, 1 = par une classe, 2 = classe voisine, 3 = hors graphe."""
+    signals = " ".join(ev.why)
+    for rank, scope in enumerate(("graph:direct", "graph:class", "graph:related_class")):
+        if scope in signals:
+            return rank
+    return 3
+
+
+def _related_notes(absences: list[str], related: list[dict]) -> list[str]:
+    """Explique au modèle pourquoi des classes voisines sont fournies quand la paire est absente."""
+    if not absences or not related:
+        return []
+    by_via: dict[str, list[str]] = {}
+    for item in related:
+        classes = by_via.setdefault(item["via"], [])
+        if item["class"] not in classes:
+            classes.append(item["class"])
+    return [RELATED_NOTE.format(pair=" / ".join(absences), classes=", ".join(classes), via=via)
+            for via, classes in by_via.items()]
+
+
 def _default_retriever():
     from .retrieval import Retriever
     return Retriever()
@@ -257,6 +315,7 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     # 2. Passages : chaîne multi-étapes (W2) si plusieurs médicaments, sinon recherche L4.
     retriever = retriever or _default_retriever()
     absences: list[str] = []
+    related: list[dict] = []
     if comps["chain"] and len(analysis.entities) >= 2:
         chain = _as_dict(comps["chain"](question, analysis, retriever, graph))
         evidence = list(chain["evidence"])
@@ -267,6 +326,7 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
                                            expand=True, graph=graph, return_trace=True)
         evidence = _to_evidence(results, getattr(retriever, "by_id", {}))
         absences = list((rtrace.get("graph") or {}).get("absence", []))
+        related = list((rtrace.get("graph") or {}).get("related", []))
         trace["retrieval"] = {"variants": [n for n, _ in rtrace.get("variants", [])],
                               "graph": rtrace.get("graph")}
 
@@ -275,9 +335,18 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     if report.get("refusal"):
         return Answer(question, "refused", report["refusal"], "", [], "élevée",
                       ["Question hors du périmètre du système."], trace=trace)
-    passages = report["kept"][:MAX_PASSAGES]
+    # Les plus pertinents d'abord (ordre de la recherche), puis rangés par autorité.
+    # Question d'interaction : les passages trouvés par le graphe passent en premier.
+    order = {ev.chunk_id: i for i, ev in enumerate(evidence)}
+    graph_first = analysis.intent in INTERACTION_INTENTS
+    selected = sorted(report["kept"], key=lambda ev: (
+        _graph_priority(ev) if graph_first else 0, order.get(ev.chunk_id, len(order))))
+    passages = sorted(selected[:MAX_PASSAGES], key=lambda ev: ev.authority_rank)
     flagged = dict(report.get("flagged", []))
+    # notes : ce que le lecteur doit voir ; prompt_notes : en plus, l'explication des preuves
+    # indirectes, destinée au modèle seulement.
     notes = [ABSENCE_NOTE.format(pair=p) for p in absences] + list(report.get("absence_notes", []))
+    prompt_notes = notes + _related_notes(absences, related)
     trace["passages"] = [ev.chunk_id for ev in passages]
     if not passages:
         return Answer(question, "cannot_conclude", CANNOT_CONCLUDE, "", [], "faible",
@@ -285,7 +354,7 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
 
     # 4. Modèle de langage (avec cache).
     llm = llm or LLMClient()
-    data = parse_json(_call(llm, build_messages(question, passages, notes)))
+    data = parse_json(_call(llm, build_messages(question, passages, prompt_notes)))
     if data is None:
         return Answer(question, "cannot_conclude", CANNOT_CONCLUDE, "", [], "faible",
                       ["Réponse du modèle illisible : aucune information affichée."],
@@ -319,9 +388,7 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     cited_texts = [passages[n - 1].text for n in valid]
     check = comps["numbers"](short + "\n" + explanation, cited_texts)
     blocked = [str(getattr(b, "raw", b)) for b in check.get("blocked", [])]
-    for raw in blocked:
-        short = short.replace(raw, "[chiffre bloqué]")
-        explanation = explanation.replace(raw, "[chiffre bloqué]")
+    short, explanation = mask_numbers(short, blocked), mask_numbers(explanation, blocked)
     if blocked:
         flags.append(f"{len(blocked)} chiffre(s) absent(s) des passages cités, bloqué(s)")
 
