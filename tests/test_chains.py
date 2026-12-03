@@ -247,3 +247,179 @@ def test_absence_is_reported_never_as_no_risk():
     assert ABSENCE_WORDING in absences.outputs["absences"][0]["message"]
     assert "ne signifie pas absence de risque" in absences.outputs["absences"][0]["message"]
     assert "aucun risque" not in " ".join(result.absences).lower()
+
+
+
+
+def test_related_class_evidence_is_labelled_and_never_sets_level():
+    graph = simple_graph(
+        ("AMLODIPINE", ["ANTIHYPERTENSEURS"]),
+        ("HYDROCHLOROTHIAZIDE", ["ANTIHYPERTENSEURS", "DIURETIQUES"]),
+        ("IBUPROFENE", ["ANTI-INFLAMMATOIRES NON STEROIDIENS"]),
+        interactions=[
+            {
+                "interaction_id": "I_AINS_DIURETIQUES",
+                "label": "ANTI-INFLAMMATOIRES NON STEROIDIENS - DIURETIQUES",
+                "classes": ["ANTI-INFLAMMATOIRES NON STEROIDIENS", "DIURETIQUES"],
+                "level": "Précaution d'emploi",
+            },
+        ],
+    )
+    records = [
+        thesaurus_record("thesaurus:ains:0:0", "ANTI-INFLAMMATOIRES NON STEROIDIENS",
+                         "DIURETIQUES", "Précaution d'emploi"),
+    ]
+    result = run_chain(
+        "question",
+        make_analysis(drug("amlodipine", "AMLODIPINE"), drug("ibuprofène", "IBUPROFENE")),
+        FakeRetriever(records),
+        graph,
+    )
+    levels = step(result, "levels")
+    absences = step(result, "absences")
+
+    assert result.max_level is None
+    assert levels.outputs["max_level_scope"] is None
+    assert levels.outputs["related_class_max_level"] == "Précaution d'emploi"
+    assert "ne fixent jamais" in levels.outputs["class_evidence_note"]
+    assert result.related and {"via", "class"} <= set(result.related[0])
+    assert absences.outputs["absences"][0]["related_entries"][0]["scope"] == "related_class"
+    assert any("graph:related_class" in evidence.why for evidence in result.evidence)
+
+
+def test_missing_dci_is_reported_as_an_absence():
+    graph = simple_graph(("RAMIPRIL", []), ("AMOXICILLINE", []))
+    analysis = make_analysis(
+        drug("ramipril", "RAMIPRIL"),
+        drug("amoxicilline + acide clavulanique", "AMOXICILLINE + ACIDE CLAVULANIQUE"),
+    )
+    result = run_chain("question", analysis, FakeRetriever([]), graph)
+    absences = step(result, "absences").outputs["absences"]
+
+    assert result.max_level is None
+    assert any("acide clavulanique" in item for item in result.absences)
+    missing = [item for item in absences if item["missing"]]
+    assert missing and missing[0]["missing"] == ["acide clavulanique"]
+    assert missing[0]["relation_found"] is False
+
+
+def test_equivalents_exclude_non_renewed_and_withdrawn(tmp_path: Path):
+    fields = ["status", "DENOMINATION COMMUNE INTERNATIONALE", "NOM DE MARQUE", "FORME", "DOSAGE"]
+
+    def write(name, rows):
+        with (tmp_path / name).open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    write("nomenclature_active.csv", [
+        {"status": "actif", "DENOMINATION COMMUNE INTERNATIONALE": "AMLODIPINE BESILATE",
+         "NOM DE MARQUE": "MARQUE A", "FORME": "COMPRIME", "DOSAGE": "5MG"},
+        {"status": "actif", "DENOMINATION COMMUNE INTERNATIONALE": "AMLODIPINE BESILATE",
+         "NOM DE MARQUE": "MARQUE B", "FORME": "COMPRIME", "DOSAGE": "5MG"},
+        {"status": "actif", "DENOMINATION COMMUNE INTERNATIONALE": "AMLODIPINE BESILATE",
+         "NOM DE MARQUE": "MARQUE C", "FORME": "COMPRIME", "DOSAGE": "10MG"},
+        {"status": "actif", "DENOMINATION COMMUNE INTERNATIONALE": "AMLODIPINE + VALSARTAN",
+         "NOM DE MARQUE": "ASSOCIATION", "FORME": "COMPRIME", "DOSAGE": "5MG/160MG"},
+    ])
+    write("non_renouveles.csv", [
+        {"status": "non_renouvele", "DENOMINATION COMMUNE INTERNATIONALE": "AMLODIPINE BESILATE",
+         "NOM DE MARQUE": "MARQUE NON RENOUVELÉE", "FORME": "COMPRIME", "DOSAGE": "5MG"},
+    ])
+    write("retraits.csv", [
+        {"status": "retire", "DENOMINATION COMMUNE INTERNATIONALE": "AMLODIPINE BESILATE",
+         "NOM DE MARQUE": "MARQUE RETIRÉE", "FORME": "COMPRIME", "DOSAGE": "5MG"},
+    ])
+
+    groups = find_equivalents("AMLODIPINE", data_dir=tmp_path)
+    five_mg = next(group for group in groups if group["dosage"] == "5MG")
+    brands = set(five_mg["marques"])
+
+    assert brands == {"MARQUE A", "MARQUE B"}
+    assert "MARQUE NON RENOUVELÉE" not in brands
+    assert "MARQUE RETIRÉE" not in brands
+    assert "ASSOCIATION" not in brands  # AMLODIPINE + VALSARTAN n'est pas la même DCI
+
+
+def test_rcp_sections_and_topical_limitation():
+    graph = simple_graph(("IBUPROFENE", []))
+    records = [
+        anpp_record("anpp:gel:4.2", "Ibuprofène", "4.2",
+                    product="GELFEN 5 %, Gel"),
+        anpp_record("anpp:gel:4.4", "Ibuprofène", "4.4",
+                    product="GELFEN 5 %, Gel"),
+        anpp_record("anpp:gel:4.5", "Ibuprofène", "4.5",
+                    product="GELFEN 5 %, Gel"),
+        registry_record("nomenclature:ibuprofene", "IBUPROFENE"),
+    ]
+    result = run_chain(
+        "question",
+        make_analysis(drug("ibuprofène", "IBUPROFENE")),
+        FakeRetriever(records),
+        graph,
+    )
+    rcp = step(result, "rcp")
+    sections = rcp.outputs["entities"][0]["sections"]
+    why = {evidence.chunk_id: evidence.why for evidence in result.evidence}
+
+    assert set(sections) == {"4.2", "4.4"}
+    assert sections["4.2"][0]["chunk_id"] == "anpp:gel:4.2"
+    assert "topique" in sections["4.2"][0]["limitation"]
+    assert "anpp:gel:4.5" not in rcp.evidence_ids
+    assert any("chain:rcp_4.2" in reasons for reasons in why.values())
+    assert any("chain:rcp_4.4" in reasons for reasons in why.values())
+
+
+def test_every_step_evidence_id_is_in_evidence_list():
+    graph = simple_graph(
+        ("RAMIPRIL", []),
+        ("IBUPROFENE", []),
+        interactions=[{
+            "interaction_id": "I1",
+            "label": "RAMIPRIL - IBUPROFENE",
+            "substances": ["RAMIPRIL", "IBUPROFENE"],
+            "level": "Précaution d'emploi",
+        }],
+    )
+    records = [
+        thesaurus_record("thesaurus:ramipril:0:0", "RAMIPRIL", "IBUPROFENE",
+                         "Précaution d'emploi"),
+        registry_record("nomenclature:ramipril", "RAMIPRIL"),
+    ]
+    result = run_chain(
+        "question",
+        make_analysis(drug("ramipril", "RAMIPRIL"), drug("ibuprofène", "IBUPROFENE")),
+        FakeRetriever(records),
+        graph,
+    )
+    known = {evidence.chunk_id for evidence in result.evidence}
+
+    assert result.evidence
+    for item in result.steps:
+        assert set(item.evidence_ids) <= known
+
+
+def test_chain_result_exposes_the_fields_answer_reads():
+    graph = simple_graph(("RAMIPRIL", []), ("IBUPROFENE", []))
+    result = run_chain(
+        "question",
+        make_analysis(drug("ramipril", "RAMIPRIL"), drug("ibuprofène", "IBUPROFENE")),
+        FakeRetriever([]),
+        graph,
+    )
+
+    assert isinstance(result, ChainResult)
+    assert {"steps", "evidence", "max_level", "absences", "related", "equivalents"} <= set(vars(result))
+    assert [item.name for item in result.steps] == [
+        "entities", "pairs", "levels", "absences", "equivalents", "rcp"
+    ]
+    assert all(isinstance(item, str) for item in result.absences)
+
+
+def test_severity_order_and_composite_level():
+    assert severity("Contre-indication") == 0
+    assert severity("Association déconseillée") == 1
+    assert severity("Précaution d'emploi") == 2
+    assert severity("A prendre en compte") == 3
+    assert severity("Association déconseillée + A prendre en compte") == 1
+    assert severity(None) == 4
