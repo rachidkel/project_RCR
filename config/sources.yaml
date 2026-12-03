@@ -1,0 +1,60 @@
+# Référentiel des 7 sources du corpus Pharmeazor (W3).
+# Champs : nom, rang d'autorité (1 = officiel algérien le plus fort), édition,
+# date de collecte (ISO YYYY-MM-DD), URL officielle et cas réglementaire (1, 2 ou 3).
+# Sources de référence : docs/week_1/legal_sources.md, docs/sources/, data/raw/*/manifest*.json.
+
+S_ANPP_RCP:
+  name: "ANPP — Résumés des caractéristiques du produit (RCP officiels)"
+  rank: 1
+  edition: "RCP en vigueur à la date de collecte"
+  collected_at: "2026-11-21"   # chaque chunk ANPP porte sa propre date, prioritaire dans source_info()
+  url: "https://rcp.anpp.dz"
+  case: 2
+
+S_MIPH_NOMENCLATURE:
+  name: "Nomenclature nationale MIPH"
+  rank: 2
+  edition: "août 2026"
+  collected_at: "2026-11-10"
+  url: "https://www.miph.gov.dz"
+  case: 1
+
+S_DZ_NOMENCLATURE:
+  name: "Nomenclature algérienne des médicaments"
+  rank: 2
+  edition: "registre MIPH circa 2018"
+  collected_at: "2026-11-15"
+  url: "fichier local (algerian_drug_nomenclature.csv)"
+  case: 1
+
+S_ANSM_THESAURUS:
+  name: "ANSM Thésaurus des interactions médicamenteuses"
+  rank: 3
+  edition: "septembre 2023"
+  collected_at: "2026-11-10"
+  url: "https://ansm.sante.fr"
+  case: 2
+
+S_EMA:
+  name: "EMA - European Medicines Agency"
+  rank: 3
+  edition: "EPAR Open Data UE (2026-11-13)"
+  collected_at: "2026-11-13"
+  url: "https://www.ema.europa.eu/en/medicines"
+  case: 1
+
+S_PHARMNET:
+  name: "Pharm'Net Algérie - répertoire des médicaments enregistrés"
+  rank: 4
+  edition: "snapshot API 2026-11-13"
+  collected_at: "2026-11-13"
+  url: "https://pharmnet-dz.com"
+  case: 2
+
+S_DWA:
+  name: "DWA Algérie - nomenclature enregistrée"
+  rank: 4
+  edition: "échantillon manuel résiduel"
+  collected_at: "2026-11-13"
+  url: "https://www.dzair-pharma.net"
+  case: 3
