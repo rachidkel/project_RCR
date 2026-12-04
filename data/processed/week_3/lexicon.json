@@ -2194,6 +2194,20 @@
    "confidence": 0.98,
    "source": "nomenclature"
   },
+  "amiloride": {
+   "dci": "AMILORIDE",
+   "classes": [
+    "ANTIHYPERTENSEURS SAUF ALPHA-BLOQUANTS",
+    "DIURETIQUES",
+    "DIURETIQUES EPARGNEURS DE POTASSIUM (SEULS OU ASSOCIES)",
+    "HYPERKALIEMIANTS",
+    "HYPONATREMIANTS",
+    "MEDICAMENTS ABAISSANT LA PRESSION ARTERIELLE"
+   ],
+   "confidence": 1.0,
+   "source": "manual",
+   "registered": false
+  },
   "amiloride chlorhydrate hydrochlorothiazide": {
    "dci": "AMILORIDE + HYDROCHLOROTHIAZIDE",
    "classes": [],
@@ -41391,6 +41405,13 @@
    "confidence": 0.98,
    "source": "nomenclature"
   },
+  "potassium": {
+   "dci": "POTASSIUM",
+   "classes": [],
+   "confidence": 1.0,
+   "source": "manual",
+   "registered": false
+  },
   "potassium gluconate": {
    "dci": "GLUCONATE",
    "classes": [],
@@ -45974,6 +45995,13 @@
    "source": "nomenclature_raw",
    "registered": false
   },
+  "sel de potassium": {
+   "dci": "POTASSIUM",
+   "classes": [],
+   "confidence": 1.0,
+   "source": "manual",
+   "registered": false
+  },
   "selofer 100": {
    "dci": "FER FERRIQUE",
    "classes": [],
@@ -46005,6 +46033,13 @@
    ],
    "confidence": 0.98,
    "source": "nomenclature"
+  },
+  "sels de potassium": {
+   "dci": "POTASSIUM",
+   "classes": [],
+   "confidence": 1.0,
+   "source": "manual",
+   "registered": false
   },
   "seltrans": {
    "dci": "MACROGOL 4000 + BICARBONATE + CHLORURE + CHLORURE",
