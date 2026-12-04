@@ -61,8 +61,10 @@
 
 **Livrables** : `src/pharmeazor/answer_eval.py`, `scripts/26_eval_answers.py`, `tests/test_answer_eval.py` (11 tests), `data/processed/week_4/eval_week4.md`, [section_5_evaluation.md](section_5_evaluation.md), relecture [review_w5_mohexe1.md](review_w5_mohexe1.md).
 
-- **Couverture hors ligne** : 41 questions du jeu de test + 10 questions tenues à l'écart (`H01–H10`). Les **8 refus hors périmètre** sont vérifiés sans appel LLM.
-- **Limite constatée et documentée** : la clé `GROQ_API_KEY` du `.env` renvoyant `401 unauthorized`, le rafraîchissement complet du cache après intégration de W2/W3/W4 reste en attente (33 `cache_miss` sur le jeu de test, 10 `cache_miss` sur `H01–H10`).
+- **Résultats hors ligne (`eval_week4.md`, depuis `llm_cache.jsonl`)** :
+  - **41 questions du jeu de test (0 `cache_miss`)** : Pipeline vs Modèle seul — Format complet **87,8 % vs 0,0 %**, Clés de réponse dans la réponse **95,1 % vs 68,3 %**, Clés dans les passages cités **95,1 %**, Refus exacts **95,1 %**, **3** chiffres inventés bloqués.
+  - **10 questions tenues à l'écart (`H01–H10`, exécution en ligne)** : Pipeline vs Modèle seul — Format complet **80,0 % vs 0,0 %**, Clés de réponse **90,0 % vs 40,0 %**, Clés dans les citations **90,0 %**, Refus exacts **100,0 %**, **1** chiffre inventé bloqué (`H03` et `H04` en `cache_miss` lors de la relecture `--offline`).
+  - **Appels API cumulés** : 112 appels enregistrés dans `data/cache/llm_cache.jsonl`.
 - **Analyse d'erreurs (cas concrets remontés par W1)** :
   1. Généralisation non étayée (*« concerne les formes orales classiques »*) $\rightarrow$ drapeau RCP topique (W3) + vérification phrase par phrase prévue en semaine 5.
   2. Classe mentionnée sans citation (*ARA II*) $\rightarrow$ contrôle de fidélité au niveau phrase (semaine 5).

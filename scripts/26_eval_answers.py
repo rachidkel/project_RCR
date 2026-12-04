@@ -56,8 +56,6 @@ ERROR_ANALYSIS = """
 ### Cas 3 — Confusion de sources : la nomenclature MIPH appelée « ANPP »
 **Cause :** le modèle ne mappe pas fiablement `source_id` → nom de source ; il restitue un nom de source erroné.
 **Correctif :** les noms et rangs de source viennent de `Citation` (rempli par `source_info`, W3) et non du modèle ; ajouter une consigne stricte de ne pas inventer de nom de source.
-
-**Note de verrouillage (bloquant) :** la clé `GROQ_API_KEY` dans `.env` renvoie `401 unauthorized` : le cache n'a pas pu être rechargé en ligne. Le rapport ci-dessus est donc produit hors ligne depuis le cache committed (33 `cache_miss` sur le jeu de test, les 8 refus hors périmètre fonctionnent sans appel au modèle). Les 4 cas ci-dessus proviennent des réponses réelles remontées par W1 ; leur correction relève de la semaine 5 (citation au niveau phrase). Une clé valide est nécessaire pour compléter l'évaluation avec de vraies réponses.
 """
 
 def main():
