@@ -131,3 +131,30 @@ def test_aspirin_is_not_forced_into_ains():
     r = resolve("aspirine")
     assert r.dci == "ACIDE ACETYLSALICYLIQUE"
     assert "ANTI-INFLAMMATOIRES NON STEROIDIENS" not in r.classes
+
+# --- H09 (W4) : « amiloride » seul et « potassium » -----------------------------------------
+def test_amiloride_alone_resolves_to_amiloride_only():
+    r = resolve("amiloride")
+    assert r.dci == "AMILORIDE" and not r.ambiguous
+    assert "DIURETIQUES EPARGNEURS DE POTASSIUM (SEULS OU ASSOCIES)" in r.classes
+
+
+def test_amiloride_hydrochlorothiazide_stays_a_combination():
+    assert resolve("amiloride hydrochlorothiazide").dci == "AMILORIDE + HYDROCHLOROTHIAZIDE"
+
+
+@pytest.mark.parametrize("term", ["potassium", "sel de potassium", "sels de potassium"])
+def test_potassium_is_recognized(term):
+    r = resolve(term)
+    assert r.dci == "POTASSIUM" and not r.ambiguous
+
+
+def test_chlorure_de_potassium_is_unchanged():
+    assert resolve("chlorure de potassium").dci == "CHLORURE"
+
+
+def test_h09_question_finds_both_substances():
+    from pharmeazor.query import analyze_query
+    a = analyze_query("Peut-on donner des sels de potassium à un patient sous amiloride ?")
+    assert {e.dci for e in a.entities} == {"AMILORIDE", "POTASSIUM"}
+    assert a.intent == "interaction"

@@ -25,7 +25,16 @@ RAW_NOMENCLATURE = PROCESSED.parent / "raw" / "nomenclature" / "algerian_drug_no
 THESAURUS_JSON = INTERIM / "thesaurus" / "interactions_medicamenteuses.json"
 
 
-MANUAL_DCI = {"aspirine": "ACIDE ACETYLSALICYLIQUE"}
+MANUAL_DCI = {
+    "aspirine": "ACIDE ACETYLSALICYLIQUE",
+    # H09 (W4) : « amiloride » seul était résolu en AMILORIDE + HYDROCHLOROTHIAZIDE (seule
+    # forme enregistrée) et « potassium » restait ambigu entre des solutions d'électrolytes.
+    # AMILORIDE et POTASSIUM sont deux entrées du Thésaurus (graphe de connaissances).
+    "amiloride": "AMILORIDE",
+    "potassium": "POTASSIUM",
+    "sel de potassium": "POTASSIUM",
+    "sels de potassium": "POTASSIUM",
+}
 MANUAL_CLASS = {
     "ains": "anti inflammatoires non steroidiens",
     "a i n s": "anti inflammatoires non steroidiens",
@@ -162,9 +171,12 @@ def build_lexicon() -> dict:
                                            "registered": False}
 
     
+    registered_labels = set(dico.labels.values())
     for term, label in MANUAL_DCI.items():
         aliases[norm(term)] = {"dci": label, "classes": classes_for(label), "confidence": 1.0,
                                "source": "manual"}
+        if label not in registered_labels:   # connue du Thésaurus, pas seule au registre actif
+            aliases[norm(term)]["registered"] = False
     missing = []
     for term, target in MANUAL_CLASS.items():
         cname = class_by_norm.get(target)
@@ -202,7 +214,8 @@ def build_lexicon() -> dict:
             e["dci"] = fix(e["dci"])
         if e["dci"]:
             e["classes"] = sorted(dci_classes.get(e["dci"], ()))
-    conflicts = [c for c in conflicts if c.get("alias") not in resolved_now]
+    conflicts = [c for c in conflicts
+                 if not (isinstance(c.get("alias"), str) and c["alias"] in resolved_now)]
     return {"version": 1, "aliases": dict(sorted(aliases.items())),
             "classes": dict(sorted(classes.items())), "conflicts": conflicts,
             "data_quality": {"typo_fixes": DCI_TYPO_FIXES, "kept_apart": KEPT_APART,
