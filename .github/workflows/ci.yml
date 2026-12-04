@@ -27,10 +27,16 @@ jobs:
           python scripts/05_clean_thesaurus.py
           python scripts/08_build_index.py --bm25-only
 
-      - name: Run unit and integration tests
+      - name: Run unit and integration tests (offline, no key)
+        env:
+          GROQ_API_KEY: ""
         run: |
           PYTHONPATH=src pytest tests -q
 
       - name: Validate gold identifiers
         run: |
           python scripts/check_gold.py
+
+      - name: No Groq key committed
+        run: |
+          ! git grep -nE "gsk_[A-Za-z0-9]{20,}" -- . ':!*.md'
