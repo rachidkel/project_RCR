@@ -30,7 +30,7 @@
 | **Fluoxétine + Tramadol** | 1 | 2 | 0 | 0 | 0 | `Association déconseillée` |
 
 - Les spécialités combinées (ex. `amoxicilline + acide clavulanique`) sont découpées en DCI unitaires sans être appariées entre elles.
-- Les équivalents proposés excluent strictement les produits retirés ou non renouvelés (`statut = ENREGISTRE` uniquement).
+- Les équivalents proposés excluent strictement les produits retirés ou non renouvelés (statut `actif` uniquement).
 - L'absence d'entrée directe ou de classe (ex. Amlodipine + Ibuprofène, Acide clavulanique) est explicitement signalée comme une limite (*absence $\neq$ absence de risque*).
 
 ---
@@ -63,7 +63,7 @@
 
 - **Résultats hors ligne (`eval_week4.md`, depuis `llm_cache.jsonl`)** :
   - **41 questions du jeu de test (0 `cache_miss`)** : Pipeline vs Modèle seul — Format complet **87,8 % vs 0,0 %**, Clés de réponse dans la réponse (19 questions avec clés) **89,5 % vs 31,6 %**, Clés dans les passages cités **89,5 %**, Refus exacts **95,1 %**, Abstentions exactes **71,4 %** (5/7), **3** chiffres inventés bloqués.
-  - **10 questions tenues à l'écart (`H01–H10`)** : Pipeline vs Modèle seul — Format complet **80,0 % vs 0,0 %**, Clés de réponse **87,5 % vs 25,0 %**, Clés dans les citations **87,5 %**, Refus exacts **100,0 %**, **2** chiffres inventés bloqués (`H04` reste en `cache_miss` lors de la relecture `--offline`).
+  - **10 questions tenues à l'écart (`H01–H10`)** : Pipeline vs Modèle seul — Format complet **70,0 % vs 0,0 %**, Clés de réponse **87,5 % vs 25,0 %**, Clés dans les citations **87,5 %**, Refus exacts **100,0 %**, **2** chiffres inventés bloqués (`H04` reste en `cache_miss` lors de la relecture `--offline`).
   - **Appels API cumulés** : 113 appels enregistrés dans `data/cache/llm_cache.jsonl`.
 - **Analyse d'erreurs (cas concrets remontés par W1)** :
   1. Généralisation non étayée (*« concerne les formes orales classiques »*) $\rightarrow$ drapeau RCP topique (W3) + vérification phrase par phrase prévue en semaine 5.
@@ -83,16 +83,25 @@
 
 ---
 
+## Limites connues (traitées en semaine 5)
+
+- Sur la question de mission, la posologie maximale n'apparaît pas dans la réponse : le passage RCP 4.2 est trouvé par la chaîne mais n'entre pas dans les 6 passages transmis au modèle.
+- Le modèle peut encore formuler dans son texte un niveau tiré d'une preuve indirecte, même si les règles ne l'ajoutent pas ; la vérification des citations phrase par phrase prévue en semaine 5 traitera ce cas.
+- Les 1 291 conflits candidats portent une annotation automatique ; 10 cas annotés à la main viendront avec le travail sur les désaccords entre sources.
+- La relecture hors ligne de `26_eval_answers.py` est exacte sur la machine qui a rempli le cache. Sur une autre machine, des passages à score BM25 identique peuvent sortir dans un autre ordre : le prompt change et la question passe en `cache_miss` (5 questions du jeu de test sur une seconde machine : C09, T03, T04, U02, U05). Les questions à plusieurs médicaments, qui passent par la chaîne, ne sont pas concernées. Correctif prévu : départager les égalités par identifiant de passage, puis remplir le cache une fois.
+
+---
+
 ## 7. Tableau des contributions (noms complets)
 
 | Membre | Lot | PR / Commits principaux | Livrables principaux |
 |---|---|---|---|
 | **Mohamed Seghir Ali DAFRI** (`MouH`) | **W1** | PR #8, PR #9 (`213c037`..`5c31217`) | `llm.py`, `answer.py`, `22_ask.py`, cache LLM, `section_1_llm_answer.md` |
 | **Rachid Anis KELLIL** (`rachidkel`) | **W2** | PR #10 (`25f8748`..`f681ee0`) | `chains.py`, `23_chain_demo.py`, `test_chains.py`, `section_2_chains.md` |
-| **Anis FERRAH** (`anis101`) | **W3** | `d18b08b`, `d21ee6f`, `253c9a4` | `rules.py`, `sources.yaml`, `24_find_conflicts.py`, fix `ordonnance`, `section_3_rules_sources.md` |
-| **Anis Fares HAMMOUDI** (`anishammoudi`) | **W4** | `0d4659d`, `41c0d02` | `numbers.py`, `test_numbers.py`, fix lexique H09, `section_4_numbers.md` |
+| **Anis FERRAH** (`anis101`) | **W3** | `d18b08b`, `d21ee6f`, `253c9a4` — commits directs sur `main`, sans PR | `rules.py`, `sources.yaml`, `24_find_conflicts.py`, fix `ordonnance`, `section_3_rules_sources.md` |
+| **Anis Fares HAMMOUDI** (`anishammoudi`) | **W4** | `0d4659d`, `41c0d02` — commits directs sur `main`, sans PR | `numbers.py`, `test_numbers.py`, fix lexique H09, `section_4_numbers.md` |
 | **Oualid DRICI** (`Wilouuuu`) | **W5** | PR #11 (`02e8243`..`5c6b03c`) | `answer_eval.py`, `26_eval_answers.py`, `eval_week4.md`, `section_5_evaluation.md` |
-| **Mohamed Ali BAGHRICHE** (`mohexe1`) | **W6** | Suite CI, démo, rapport & retours S3 | `27_week4_demo.py`, `ci.yml`, `review_w5_mohexe1.md`, `rapport_vendredi.md`, `docs/sources.md`, `graph_verification.md` |
+| **Mohamed Ali BAGHRICHE** (`mohexe1`) | **W6** | `1a9bf58`, `2a20d1a`, `980ae29`, `6170dbe` — commits directs sur `main`, sans PR | `27_week4_demo.py`, `ci.yml`, `review_w5_mohexe1.md`, `rapport_vendredi.md`, `docs/sources.md`, `graph_verification.md` |
 
 ### Commandes de reproduction hors ligne
 

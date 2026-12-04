@@ -16,10 +16,18 @@
 - H01–H10 tenu à l'écart du réglage des prompts et des règles ; `enrich.py` non modifié (empreinte H01–H10 préservée).
 - Nombre d'appels LLM rapporté (`api_calls_total`, répartition par `purpose`).
 
-### Résultats (hors ligne, cache committed)
-- 41 questions du jeu de test semaine 2 + 10 tenues à l'écart (H01–H10).
-- Les 8 questions hors périmètre sont refusées sans appel au modèle (refus exacts : 17,1 %).
-- Toutes les autres questions sont en `cache_miss` hors ligne : la clé `GROQ_API_KEY` committée renvoie `401 unauthorized`, donc le cache n'a pas pu être rechargé en ligne (voir blocant ci-dessous). Avec une clé valide, une passe en ligne (`--online`) remplit le cache et le même rapport hors ligne affiche de vraies réponses.
+### Résultats (hors ligne, depuis le cache committé)
+
+| Mesure (41 questions) | Pipeline | Modèle seul |
+|---|---:|---:|
+| Format complet en 4 parties | 87,8 % | 0,0 % |
+| Clés de réponse dans la réponse (19 questions avec clés) | 89,5 % | 31,6 % |
+| Clés de réponse dans les passages cités | 89,5 % | — |
+| Refus exacts | 95,1 % | — |
+| Abstentions exactes (7 questions) | 71,4 % | — |
+| Chiffres inventés bloqués | 3 | — |
+
+Le jeu tenu à l'écart (H01–H10) est rapporté à part dans `eval_week4.md` et n'a servi à aucun réglage. Les questions sans clé de réponse (refus, abstentions) ne comptent plus dans les taux de clés : elles gonflaient les deux colonnes.
 
 ### Analyse d'erreurs (3 cas, cause et correctif)
 Voir `data/processed/week_4/eval_week4.md`, section « Analyse des erreurs » :
@@ -27,8 +35,8 @@ Voir `data/processed/week_4/eval_week4.md`, section « Analyse des erreurs » :
 2. classe nommée sans citation (ARA II) → même mécanisme ; le modèle ne nomme que les classes des passages cités.
 3. confusion de sources (MIPH appelé « ANPP ») → les noms de source viennent de `Citation`/`source_info` (W3), pas du modèle.
 
-### Blocker remonté à l'enseignant
-`GROQ_API_KEY` invalide (401) : impossible de remplir le cache en ligne et donc d'obtenir de vraies réponses du modèle pour compléter l'évaluation. Une clé valide est nécessaire avant la démo.
+### Incident résolu
+Pendant la semaine, une clé Groq invalide (401) a empêché de remplir le cache en ligne. Le cache a ensuite été rempli avec une clé valide, et l'évaluation se rejoue hors ligne sur la machine qui l'a rempli (voir « Limites connues » dans le rapport).
 
 ### Révision effectuée
 PR W4 (anishammoudi, `numbers.py` + `lexicon.py`) : revue — `extract_quantities`, `check_numbers`, `extract_dosage_form` conformes à l'interface de la section 4 ; `tests/test_numbers.py` et `tests/test_lexicon.py` verts ; H09 (amiloride, potassium) couvert.
