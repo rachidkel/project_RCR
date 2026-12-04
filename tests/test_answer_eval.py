@@ -160,7 +160,7 @@ def test_run_answer_evaluation_shape(monkeypatch):
 
     questions = [{"id": "Q1", "question": Q, "type": "direct", "behavior": "answer",
                   "answer_keys": ["500MG"]}]
-    res = run_answer_evaluation(questions, mode="pipeline", offline=True)
+    res = run_answer_evaluation(questions, mode="pipeline", offline=True, retriever=object())
     assert res["mode"] == "pipeline"
     assert len(res["rows"]) == 1
     assert res["rows"][0]["id"] == "Q1"

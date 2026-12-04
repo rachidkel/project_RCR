@@ -64,7 +64,7 @@ def evaluate_one(q: dict, mode: str, retriever, llm: LLMClient, method="hybrid")
                  {"role": "user", "content": q["question"]}],
                 purpose="llm_only").text
             return {**row, "status": "answered",
-                    "keys_in_answer": _has_keys(text, keys),
+                    "keys_in_answer": _has_keys(text, keys) if keys else None,
                     "keys_in_citations": None,
                     "blocked_numbers": 0,
                     "refused_ok": None,
@@ -83,8 +83,9 @@ def evaluate_one(q: dict, mode: str, retriever, llm: LLMClient, method="hybrid")
     return {**row, "status": ans.status,
             "format_ok": (ans.status != "answered"
                           or bool(ans.short and ans.citations and ans.limits)),
-            "keys_in_citations": _has_keys(cited, keys),
-            "keys_in_answer": _has_keys((ans.short or "") + " " + (ans.explanation or ""), keys),
+            "keys_in_citations": _has_keys(cited, keys) if keys else None,
+            "keys_in_answer": (_has_keys((ans.short or "") + " " + (ans.explanation or ""), keys)
+                               if keys else None),
             "blocked_numbers": len(ans.blocked_numbers),
             "refused_ok": (ans.status == "refused") == expected_refuse,
             "abstained": abstained if expected_abstain else None,
@@ -116,60 +117,36 @@ def _pct(num, den):
     return (num / den * 100.0) if den else 0.0
 
 
+def _rate(rows, key: str) -> float:
+    applicable = [r for r in rows if r.get(key) is not None]
+    passed = [r for r in applicable if r.get(key) is True]
+    return round(_pct(len(passed), len(applicable)), 1)
+
+
 def aggregate_by_type(rows):
     """Métriques agrégées par type de question."""
     by_type = defaultdict(list)
     for row in rows:
         by_type[row["type"]].append(row)
-    out = {}
-    for qtype, group in sorted(by_type.items()):
-        n = len(group)
-        statuses = defaultdict(int)
-        for row in group:
-            statuses[row["status"]] += 1
-        format_ok = [r for r in group if r.get("format_ok") is True]
-        keys_ans = [r for r in group if r.get("keys_in_answer") is True]
-        keys_cit = [r for r in group if r.get("keys_in_citations") is True]
-        blocked = sum(r.get("blocked_numbers") or 0 for r in group)
-        refusals_ok = [r for r in group if r.get("refused_ok") is True]
-        abstentions_ok = [r for r in group if r.get("abstention_ok") is True]
-        out[qtype] = {
-            "n": n,
-            "statuses": dict(statuses),
-            "format_ok_pct": round(_pct(len(format_ok), n), 1),
-            "keys_in_answer_pct": round(_pct(len(keys_ans), n), 1),
-            "keys_in_citations_pct": round(_pct(len(keys_cit), n), 1),
-            "blocked_numbers_total": blocked,
-            "refusals_ok_pct": round(_pct(len(refusals_ok), n), 1),
-            "abstentions_ok_pct": round(_pct(len(abstentions_ok), n), 1),
-        }
-    return out
+    return {qtype: aggregate_all(group) for qtype, group in sorted(by_type.items())}
 
 
 def aggregate_all(rows):
     n = len(rows)
     statuses = defaultdict(int)
     for row in rows:
-        statuses[row["status"]] += 0 if False else 1
-        statuses[row["status"]] = statuses.get(row["status"], 0) + 1 - 1 + 1  # noqa
-    statuses = defaultdict(int)
-    for row in rows:
         statuses[row["status"]] += 1
     format_ok = [r for r in rows if r.get("format_ok") is True]
-    keys_ans = [r for r in rows if r.get("keys_in_answer") is True]
-    keys_cit = [r for r in rows if r.get("keys_in_citations") is True]
     blocked = sum(r.get("blocked_numbers") or 0 for r in rows)
-    refusals_ok = [r for r in rows if r.get("refused_ok") is True]
-    abstentions_ok = [r for r in rows if r.get("abstention_ok") is True]
     return {
         "n": n,
         "statuses": dict(statuses),
         "format_ok_pct": round(_pct(len(format_ok), n), 1),
-        "keys_in_answer_pct": round(_pct(len(keys_ans), n), 1),
-        "keys_in_citations_pct": round(_pct(len(keys_cit), n), 1),
+        "keys_in_answer_pct": _rate(rows, "keys_in_answer"),
+        "keys_in_citations_pct": _rate(rows, "keys_in_citations"),
         "blocked_numbers_total": blocked,
-        "refusals_ok_pct": round(_pct(len(refusals_ok), n), 1),
-        "abstentions_ok_pct": round(_pct(len(abstentions_ok), n), 1),
+        "refusals_ok_pct": _rate(rows, "refused_ok"),
+        "abstentions_ok_pct": _rate(rows, "abstention_ok"),
     }
 
 
