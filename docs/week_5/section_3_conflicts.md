@@ -165,6 +165,9 @@ reformulations.
 - `rules.apply_rules` cherche les désaccords de chaque DCI de registre présente dans les preuves,
   **seulement si les deux sources sont présentes** (`conflicts_for_sources`). Les reformulations
   automatiques sont écartées.
+- Pour qu'une réponse ne devienne pas une liste de toutes les divergences des registres, on se
+  limite aux **DCI de la question** (entités reconnues par L2) et à **trois** désaccords au plus,
+  un par champ, dans l'ordre statut > dosage > forme > marque.
 - Chaque vrai désaccord est ajouté à `trace["conflicts"]` (contrat W2 : `field`, `value_kept`,
   `source_kept`, `date_kept`, `value_other`, `source_other`, `date_other`, plus `display`).
 - La ligne `Désaccord détecté …` est ajoutée aux **limites** de la réponse et, sur le passage de la
