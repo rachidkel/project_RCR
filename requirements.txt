@@ -52,3 +52,4 @@ sentence-transformers==6.3.0
 faiss-cpu==1.16.0
 bm25s==0.3.16
 pytest==9.2.0
+streamlit==1.68.0
