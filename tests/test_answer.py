@@ -335,3 +335,31 @@ def test_old_cached_format_is_still_read_sentence_by_sentence():
                       citations=[2]))
     assert [s["citations"] for s in ans.sentences if s["part"] == "explication"] == [[2], [2]]
     assert ans.explanation == "Hydrater [2]. Surveiller la fonction rénale [2]."
+
+
+# ---------------------------------------------------------------- semaine 5 : place gardée pour la posologie
+DOSE_INTERACTION_Q = ("Peut-on associer l'ibuprofène et le ramipril, et quelle est la posologie "
+                      "maximale ?")
+CLASS_ENTRIES = [result(f"thesaurus:ains:56:{i}", "S_ANSM_THESAURUS",
+                        f"AINS + classe {i} — Précaution d'emploi.", 3, ["graph:class@1"],
+                        niveau="Précaution d'emploi") for i in range(20, 26)]
+GEL = result("anpp:gel:4.2", "S_ANPP_RCP", "Posologie : 3 applications par jour.", 1,
+             ["chain:rcp_4.2"], product="GELFEN 5 %, Gel")
+
+
+def test_dose_question_keeps_one_slot_for_the_rcp_posology():
+    ans, llm = ask(per_sentence(), results=CLASS_ENTRIES + [RCP], question=DOSE_INTERACTION_Q)
+    user = llm.calls[0]["messages"][1]["content"]
+    assert "400 mg trois fois par jour" in user and user.count("[") >= 6
+    assert ans.trace["rcp_slot"] == "anpp:x:4.2"
+
+
+def test_without_a_dose_question_relevance_order_is_unchanged():
+    ans, llm = ask(per_sentence(), results=CLASS_ENTRIES + [RCP])
+    assert "400 mg" not in llm.calls[0]["messages"][1]["content"]
+    assert "rcp_slot" not in ans.trace
+
+
+def test_rcp_passage_label_names_the_product_and_its_form():
+    _, llm = ask(per_sentence(), results=CLASS_ENTRIES[:2] + [GEL], question=DOSE_INTERACTION_Q)
+    assert "produit : GELFEN 5 %, Gel" in llm.calls[0]["messages"][1]["content"]

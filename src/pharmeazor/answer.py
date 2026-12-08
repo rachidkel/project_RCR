@@ -40,6 +40,7 @@ ABSENCE_NOTE = ("Aucune entrée n'a été trouvée pour {pair} dans le Thésauru
 
 REGISTRY_PREFIXES = ("nomenclature", "nomenclature_dz", "pharmnet", "dwa")
 INTERACTION_INTENTS = {"interaction", "contraindication"}
+DOSE_WORDS = {"posologie", "posologies", "dose", "doses", "dosage", "dosages"}
 RELATED_NOTE = ("Pas d'entrée directe pour {pair}. Les passages marqués PREUVE INDIRECTE portent "
                 "sur des classes voisines ({classes}), rattachées par la classe {via} : ce sont des "
                 "interactions de classe, pas des interactions propres à ce médicament.")
@@ -262,6 +263,8 @@ def _evidence_label(ev: Evidence) -> str:
     rank = {1: "officielle algérienne (rang 1)", 2: "officielle algérienne (rang 2)",
             3: "référence étrangère (rang 3)", 4: "site professionnel non officiel (rang 4)"}
     parts = [ev.source_name or ev.source_id, rank.get(ev.authority_rank, f"rang {ev.authority_rank}")]
+    if ev.source_id == "S_ANPP_RCP" and ev.metadata.get("product"):
+        parts.append(f"produit : {ev.metadata['product']}")   # la posologie vaut pour cette forme
     if ev.metadata.get("niveau"):
         parts.append(f"niveau : {ev.metadata['niveau']}")
     if any("related_class" in w for w in ev.why):
@@ -300,6 +303,17 @@ def _to_evidence(results, by_id: dict) -> list[Evidence]:
                             r["text"], r["metadata"], record.get("source_name", ""),
                             list(r.get("signals", []))))
     return out
+
+
+def _asks_dose(question: str) -> bool:
+    return bool(DOSE_WORDS & set(norm(question).split()))
+
+
+def _is_rcp_dosing(ev: Evidence) -> bool:
+    """Section 4.2 (posologie) d'un RCP de l'ANPP, trouvée par la chaîne ou par la recherche."""
+    if any("rcp_4.2" in w for w in ev.why):
+        return True
+    return ev.source_id == "S_ANPP_RCP" and ev.chunk_id.split(":")[-1].split("#")[0] == "4.2"
 
 
 def _graph_priority(ev: Evidence) -> int:
@@ -384,7 +398,14 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     graph_first = analysis.intent in INTERACTION_INTENTS
     selected = sorted(report["kept"], key=lambda ev: (
         _graph_priority(ev) if graph_first else 0, order.get(ev.chunk_id, len(order))))
-    passages = sorted(selected[:MAX_PASSAGES], key=lambda ev: ev.authority_rank)
+    top = selected[:MAX_PASSAGES]
+    # Question de dose : une place est gardée pour la posologie du RCP si elle a été trouvée.
+    if _asks_dose(question) and not any(_is_rcp_dosing(ev) for ev in top):
+        dosing = next((ev for ev in selected[MAX_PASSAGES:] if _is_rcp_dosing(ev)), None)
+        if dosing is not None:
+            top = top[:MAX_PASSAGES - 1] + [dosing]
+            trace["rcp_slot"] = dosing.chunk_id
+    passages = sorted(top, key=lambda ev: ev.authority_rank)
     flagged = dict(report.get("flagged", []))
     # notes : ce que le lecteur doit voir ; prompt_notes : en plus, l'explication des preuves
     # indirectes, destinée au modèle seulement.
