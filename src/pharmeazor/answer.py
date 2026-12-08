@@ -31,6 +31,9 @@ TOP_K = 12                # passages demandés à la recherche (6 au plus envoy�
 MAX_PASSAGES = 6          # passages envoyés au modèle
 PASSAGE_CHARS = 1100      # longueur maximale d'un passage dans le prompt
 
+REMOVED_SHORT = ("Réponse courte retirée : aucune de ses phrases n'est étayée par les "
+                 "passages cités. Voir l'explication et les sources.")
+
 REFUSAL = ("Je ne peux pas répondre à cette question : le système aide à retrouver et à "
            "vérifier l'information sur les médicaments, il ne prescrit pas, ne choisit pas "
            "de traitement et ne pose pas de diagnostic. Consultez un médecin ou un pharmacien.")
@@ -93,6 +96,7 @@ class Answer:
     flags: list[str] = field(default_factory=list)
     trace: dict = field(default_factory=dict)
     sentences: list[dict] = field(default_factory=list)   # [{"part", "texte", "citations"}]
+    verification: dict = field(default_factory=dict)      # verdict de chaque phrase (semaine 5)
 
 
 # ---------------------------------------------------------------- versions minimales
@@ -177,6 +181,8 @@ def _components():
     """Modules W2/W3/W4 s'ils sont fusionnés, sinon les versions minimales."""
     comps = {"chain": None, "rules": _fallback_rules,
              "numbers": _fallback_check_numbers, "source_info": _fallback_source_info}
+    from . import verify  # semaine 5 : vérification phrase par phrase
+    comps["verify"] = verify.verify
     try:
         from . import chains  # W2
         comps["chain"] = chains.run_chain
@@ -242,7 +248,7 @@ def _sentences(value, part: str) -> list[dict]:
     elif str(value or "").strip():
         for text in split_sentences(str(value)):
             out.append({"part": part, "texte": _TRAILING_REFS.sub(r"\1", text).strip(),
-                        "citations": cited_numbers(text)})
+                        "citations": cited_numbers(text), "legacy": True})
     return out
 
 
@@ -428,6 +434,9 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     sentences = (_sentences(data.get("reponse_courte"), "short")
                  + _sentences(data.get("explication"), "explication"))
     top = [n for n in data.get("citations", []) if isinstance(n, int)]   # ancien format
+    for s in sentences:            # ancien format : la liste globale vaut pour toute phrase sans numéro
+        if s.pop("legacy", False) and not s["citations"]:
+            s["citations"] = list(top)
     asked = list(dict.fromkeys([n for s in sentences for n in s["citations"]] + top))
     valid = sorted(n for n in asked if 1 <= n <= len(passages))
     flags = [f"citation [{n}] inexistante retirée" for n in asked if n not in valid]
@@ -462,6 +471,27 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     if blocked:
         flags.append(f"{len(blocked)} chiffre(s) absent(s) des passages cités, bloqué(s)")
 
+    # 6b. Vérification phrase par phrase : une phrase non étayée n'est pas affichée.
+    verification = {}
+    if comps.get("verify") and sentences:
+        from .verify import indirect_numbers
+        texts = {n: passages[n - 1].text for n in valid}
+        result = comps["verify"]([(s["texte"], s["citations"]) for s in sentences], texts,
+                                 indirect_numbers(flags), llm)
+        for s, check in zip(sentences, result.sentences):
+            s.update(supported=check.supported, method=check.method, reason=check.reason)
+        kept = [s for s in sentences if s.get("supported") is not False]
+        removed = [s for s in sentences if s.get("supported") is False]
+        verification = {"rate": result.rate, "calls": result.calls,
+                        "removed": [s["texte"] for s in removed], "sentences": sentences}
+        if removed:
+            short = " ".join(_with_refs(s) for s in kept if s["part"] == "short") or REMOVED_SHORT
+            explanation = " ".join(_with_refs(s) for s in kept if s["part"] == "explication")
+            short, explanation = mask_numbers(short, blocked), mask_numbers(explanation, blocked)
+            flags += [f"phrase retirée (non étayée) : « {s['texte']} » — {s['reason']}"
+                      for s in removed]
+        trace["verification"] = {"rate": result.rate, "removed": verification["removed"]}
+
     # 7. Les règles ont le dernier mot sur le niveau d'interaction.
     # (seulement pour une question d'interaction : une question de dosage n'a pas de niveau).
     max_level = report.get("max_level") if analysis.intent in INTERACTION_INTENTS else None
@@ -474,13 +504,14 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     if confidence not in ("élevée", "moyenne", "faible"):
         confidence = "moyenne"
     cited = [passages[n - 1] for n in valid]
-    if blocked or all(any("related_class" in w for w in ev.why) for ev in cited):
+    if blocked or verification.get("removed") or \
+            all(any("related_class" in w for w in ev.why) for ev in cited):
         confidence = "faible"
     elif confidence == "élevée" and any(ev.authority_rank >= 4 for ev in cited):
         confidence = "moyenne"
 
     return Answer(question, "answered", short, explanation, citations, confidence, limits,
-                  blocked, flags, trace, sentences)
+                  blocked, flags, trace, sentences, verification)
 
 
 # ---------------------------------------------------------------- affichage

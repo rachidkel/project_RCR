@@ -363,3 +363,75 @@ def test_without_a_dose_question_relevance_order_is_unchanged():
 def test_rcp_passage_label_names_the_product_and_its_form():
     _, llm = ask(per_sentence(), results=CLASS_ENTRIES[:2] + [GEL], question=DOSE_INTERACTION_Q)
     assert "produit : GELFEN 5 %, Gel" in llm.calls[0]["messages"][1]["content"]
+
+
+# ---------------------------------------------------------------- semaine 5 : vérification dans answer()
+class ByPurposeLLM:
+    """Une réponse pour la rédaction (« answer »), une autre pour le juge (« verify »)."""
+
+    def __init__(self, answer_reply, judge_reply):
+        self.replies = {"answer": answer_reply, "verify": judge_reply}
+        self.calls = []
+
+    def complete(self, messages, *, purpose, **kw):
+        self.calls.append({"purpose": purpose, "messages": messages})
+        reply = self.replies[purpose]
+        return LLMResult(reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False),
+                         False, 0, 0)
+
+
+def judged(*flags):
+    return {"phrases": [{"i": i, "etayee": f, "raison": "généralisation" if not f else "ok"}
+                        for i, f in enumerate(flags, 1)]}
+
+
+def ask_verified(reply, judge, results=(THES, RCP), question=Q):
+    from pharmeazor import verify
+    llm = ByPurposeLLM(reply, judge)
+    ans = A.answer(question, retriever=FakeRetriever(list(results)), llm=llm,
+                   components=dict(COMPONENTS, verify=verify.verify))
+    return ans, llm
+
+
+def test_unsupported_sentence_is_removed_flagged_and_lowers_confidence():
+    reply = per_sentence(explication=[
+        {"texte": "Il faut surveiller la fonction rénale.", "citations": [2]},
+        {"texte": "La précaution concerne les formes orales classiques.", "citations": [2]}])
+    ans, llm = ask_verified(reply, judged(True, True, False))
+    assert [c["purpose"] for c in llm.calls] == ["answer", "verify"]
+    assert ans.explanation == "Il faut surveiller la fonction rénale [2]."
+    assert any(f.startswith("phrase retirée (non étayée) : « La précaution concerne") for f in ans.flags)
+    assert ans.confidence == "faible"
+    assert ans.verification["rate"] == pytest.approx(2 / 3)
+    assert ans.trace["verification"]["removed"] == ["La précaution concerne les formes orales classiques."]
+
+
+def test_fully_supported_answer_is_unchanged():
+    ans, _ = ask_verified(per_sentence(explication=[
+        {"texte": "Il faut surveiller la fonction rénale.", "citations": [2]}]), judged(True, True))
+    assert ans.explanation == "Il faut surveiller la fonction rénale [2]."
+    assert ans.confidence == "élevée" and ans.verification["removed"] == []
+
+
+def test_short_answer_fully_removed_is_replaced_by_a_notice():
+    ans, _ = ask_verified(per_sentence(explication=[
+        {"texte": "Il faut surveiller la fonction rénale.", "citations": [2]}]), judged(False, True))
+    assert ans.short.startswith(A.REMOVED_SHORT)
+
+
+def test_sentence_without_citation_is_removed_without_asking_the_judge_about_it():
+    reply = per_sentence(explication=[
+        {"texte": "L'association est sans danger chez le sujet âgé.", "citations": []},
+        {"texte": "Il faut surveiller la fonction rénale.", "citations": [2]}])
+    ans, llm = ask_verified(reply, judged(True, True))
+    judge_prompt = llm.calls[1]["messages"][1]["content"]
+    assert "sans danger" not in judge_prompt and "sans danger" not in ans.explanation
+    assert any("aucun passage cité" in f for f in ans.flags)
+
+
+def test_judge_is_told_which_passages_are_indirect_evidence():
+    reply = per_sentence(reponse_courte=[{"texte": "Pas d'entrée directe ; les AINS avec les ARA II "
+                                                   "relèvent d'une précaution d'emploi.",
+                                          "citations": [1]}], explication=[])
+    _, llm = ask_verified(reply, judged(True), results=[RELATED])
+    assert "[1] PREUVE INDIRECTE" in llm.calls[1]["messages"][1]["content"]
