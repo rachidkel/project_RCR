@@ -28,7 +28,9 @@ JUDGE_SYSTEM = (
     "sans généralisation ni ajout. Chaque passage commence par une étiquette (source, rang, produit) : "
     "attribuer l'information à la source de l'étiquette est étayé. Une phrase qui dit qu'une "
     "information est absente des passages est étayée si c'est vrai. Un niveau d'interaction lu dans une PREUVE INDIRECTE (classe voisine) "
-    "et présenté comme le niveau de l'association demandée n'est pas étayé. "
+    "et présenté comme le niveau de l'association demandée n'est pas étayé ; de même, une phrase "
+    "qui applique au médicament ou au patient de la question ce qu'une PREUVE INDIRECTE dit d'une "
+    "autre classe, sans dire que c'est une classe voisine, n'est pas étayée. "
     "Réponds uniquement en JSON : "
     "{\"phrases\": [{\"i\": 1, \"etayee\": true, \"passage\": 2, \"raison\": \"...\"}]}.")
 

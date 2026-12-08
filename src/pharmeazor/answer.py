@@ -492,7 +492,9 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
         verification = {"rate": result.rate, "calls": result.calls,
                         "removed": [s["texte"] for s in removed], "sentences": sentences}
         if removed:
-            short = " ".join(_with_refs(s) for s in kept if s["part"] == "short") or REMOVED_SHORT
+            # Réponse courte vide : la note d'absence des règles, sinon un avis de retrait.
+            short = (" ".join(_with_refs(s) for s in kept if s["part"] == "short")
+                     or (notes[0] if notes else REMOVED_SHORT))
             explanation = " ".join(_with_refs(s) for s in kept if s["part"] == "explication")
             short, explanation = mask_numbers(short, blocked), mask_numbers(explanation, blocked)
             flags += [f"phrase retirée (non étayée) : « {s['texte']} » — {s['reason']}"

@@ -158,3 +158,7 @@ def test_judge_uses_low_reasoning_effort_by_default():
     judge = FakeJudge(verdicts(True, True, True))
     V.verify(SENTS, PASSAGES, llm=judge)
     assert judge.calls[0]["reasoning_effort"] == "low" and judge.calls[0]["max_tokens"] >= 1500
+
+
+def test_judge_is_told_that_class_evidence_applied_silently_to_the_drug_is_not_supported():
+    assert "sans dire que c'est une classe voisine" in V.JUDGE_SYSTEM

@@ -457,3 +457,16 @@ def test_judge_sees_the_same_passage_labels_as_the_writer():
     judge_prompt = llm.calls[1]["messages"][1]["content"]
     assert "[2]" in judge_prompt and "S_ANSM_THESAURUS" in judge_prompt
     assert "référence étrangère (rang 3)" in judge_prompt
+
+
+def test_removed_short_answer_falls_back_to_the_absence_note():
+    from pharmeazor import verify
+    reply = per_sentence(reponse_courte=[{"texte": "L'amlodipine relève d'une précaution d'emploi "
+                                                   "avec les AINS.", "citations": [1]}],
+                         explication=[{"texte": "Les AINS avec les ARA II relèvent d'une "
+                                                "précaution d'emploi.", "citations": [1]}])
+    llm = ByPurposeLLM(reply, judged(False, True))
+    ans = A.answer("Peut-on associer l'amlodipine avec les AINS ?",
+                   retriever=FakeRetriever([RELATED], absence=["amlodipine + AINS"]), llm=llm,
+                   components=dict(COMPONENTS, verify=verify.verify))
+    assert ans.short.startswith("Aucune entrée n'a été trouvée pour amlodipine + AINS")
