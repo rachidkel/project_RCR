@@ -148,3 +148,13 @@ def test_model_outage_keeps_sentences_undecided():
 def test_offline_cache_miss_is_not_hidden():
     with pytest.raises(CacheMiss):
         V.verify(SENTS, PASSAGES, llm=FakeJudge(error=CacheMiss("absent du cache")))
+
+
+def test_judge_is_told_that_naming_the_labelled_source_is_supported():
+    assert "étiquette" in V.JUDGE_SYSTEM
+
+
+def test_judge_uses_low_reasoning_effort_by_default():
+    judge = FakeJudge(verdicts(True, True, True))
+    V.verify(SENTS, PASSAGES, llm=judge)
+    assert judge.calls[0]["reasoning_effort"] == "low" and judge.calls[0]["max_tokens"] >= 1500

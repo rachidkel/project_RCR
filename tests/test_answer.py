@@ -435,3 +435,25 @@ def test_judge_is_told_which_passages_are_indirect_evidence():
                                           "citations": [1]}], explication=[])
     _, llm = ask_verified(reply, judged(True), results=[RELATED])
     assert "[1] PREUVE INDIRECTE" in llm.calls[1]["messages"][1]["content"]
+
+
+def test_answer_call_leaves_room_for_hidden_reasoning():
+    seen = []
+
+    class Recorder(FakeLLM):
+        def complete(self, messages, **kw):
+            seen.append(kw)
+            return super().complete(messages, **kw)
+
+    ask(per_sentence(), llm=Recorder(per_sentence()))
+    assert seen[0]["max_tokens"] == A.ANSWER_MAX_TOKENS >= 2000
+    assert seen[0]["reasoning_effort"] == "low"
+
+
+def test_judge_sees_the_same_passage_labels_as_the_writer():
+    ans, llm = ask_verified(per_sentence(explication=[
+        {"texte": "Le Thésaurus de l'ANSM demande de surveiller la fonction rénale.",
+         "citations": [2]}]), judged(True, True))
+    judge_prompt = llm.calls[1]["messages"][1]["content"]
+    assert "[2]" in judge_prompt and "S_ANSM_THESAURUS" in judge_prompt
+    assert "référence étrangère (rang 3)" in judge_prompt

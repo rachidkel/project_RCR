@@ -25,8 +25,9 @@ MIN_WORDS = 3
 JUDGE_SYSTEM = (
     "Tu vérifies une réponse phrase par phrase. Pour chaque phrase, dis si elle est ÉTAYÉE par "
     "les passages qu'elle cite : tout ce qu'elle affirme doit pouvoir se lire dans ces passages, "
-    "sans généralisation ni ajout. Une phrase qui dit qu'une information est absente des passages "
-    "est étayée si c'est vrai. Un niveau d'interaction lu dans une PREUVE INDIRECTE (classe voisine) "
+    "sans généralisation ni ajout. Chaque passage commence par une étiquette (source, rang, produit) : "
+    "attribuer l'information à la source de l'étiquette est étayé. Une phrase qui dit qu'une "
+    "information est absente des passages est étayée si c'est vrai. Un niveau d'interaction lu dans une PREUVE INDIRECTE (classe voisine) "
     "et présenté comme le niveau de l'association demandée n'est pas étayé. "
     "Réponds uniquement en JSON : "
     "{\"phrases\": [{\"i\": 1, \"etayee\": true, \"passage\": 2, \"raison\": \"...\"}]}.")
@@ -139,7 +140,8 @@ def apply_judgement(text: str, checks: list[SentenceCheck]) -> int:
 
 
 def verify(sentences: list[tuple[str, list[int]]], passages: dict[int, str],
-           indirect: set[int] = frozenset(), llm=None, max_tokens: int = 1000) -> Verification:
+           indirect: set[int] = frozenset(), llm=None, max_tokens: int = 1500,
+           reasoning_effort: str | None = "low") -> Verification:
     """sentences = [(texte, numéros cités)]. Sans llm, seules les règles sûres tranchent."""
     checks = [rule_check(t, c, passages, indirect) for t, c in sentences]
     result = Verification(checks)
@@ -150,13 +152,15 @@ def verify(sentences: list[tuple[str, list[int]]], passages: dict[int, str],
     messages = judge_messages(todo, passages, indirect)
     try:
         try:
-            res = llm.complete(messages, purpose="verify", max_tokens=max_tokens, json_mode=True)
+            res = llm.complete(messages, purpose="verify", max_tokens=max_tokens, json_mode=True,
+                               reasoning_effort=reasoning_effort)
         except CacheMiss:
             raise
         except LLMError as err:                 # le mode JSON est parfois refusé (400)
             if "400" not in str(err):
                 raise
-            res = llm.complete(messages, purpose="verify", max_tokens=max_tokens)
+            res = llm.complete(messages, purpose="verify", max_tokens=max_tokens,
+                               reasoning_effort=reasoning_effort)
     except CacheMiss:
         raise                                   # hors ligne : l'évaluation doit le compter
     except LLMError as err:

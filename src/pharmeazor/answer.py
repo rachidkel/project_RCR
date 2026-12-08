@@ -30,6 +30,8 @@ from .textnorm import norm
 TOP_K = 12                # passages demandés à la recherche (6 au plus envoyés au modèle)
 MAX_PASSAGES = 6          # passages envoyés au modèle
 PASSAGE_CHARS = 1100      # longueur maximale d'un passage dans le prompt
+ANSWER_MAX_TOKENS = 2000  # sortie, raisonnement caché compris (1 000 coupait Q3 avant le JSON)
+REASONING_EFFORT = "low"  # moins de raisonnement caché : la réponse tient dans la limite
 
 REMOVED_SHORT = ("Réponse courte retirée : aucune de ses phrases n'est étayée par les "
                  "passages cités. Voir l'explication et les sources.")
@@ -211,6 +213,7 @@ SYSTEM = """Tu es l'assistant documentaire d'un pharmacien d'officine en Algéri
 Règles absolues :
 - Réponds en français, UNIQUEMENT à partir des passages numérotés fournis. N'ajoute aucune connaissance extérieure.
 - Écris phrase par phrase. Chaque phrase porte la liste des numéros des passages qui la soutiennent ; une phrase qu'aucun passage ne soutient n'est pas écrite.
+- Sois bref : une ou deux phrases pour la réponse courte, au plus six pour l'explication.
 - Recopie les chiffres (doses, durées, seuils) exactement comme dans le passage, sans les convertir.
 - Ne prescris rien, ne choisis aucun traitement, ne pose aucun diagnostic.
 - Pour une interaction, donne le niveau tel qu'écrit dans le passage ; s'il y en a plusieurs, le plus grave.
@@ -352,11 +355,13 @@ def _default_retriever():
 def _call(llm: LLMClient, messages) -> str:
     """Mode JSON de Groq ; si le paramètre est refusé, même appel sans lui."""
     try:
-        return llm.complete(messages, purpose="answer", json_mode=True).text
+        return llm.complete(messages, purpose="answer", json_mode=True,
+                            max_tokens=ANSWER_MAX_TOKENS, reasoning_effort=REASONING_EFFORT).text
     except LLMError as err:
         if "400" not in str(err):
             raise
-        return llm.complete(messages, purpose="answer").text
+        return llm.complete(messages, purpose="answer", max_tokens=ANSWER_MAX_TOKENS,
+                            reasoning_effort=REASONING_EFFORT).text
 
 
 def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = None,
@@ -475,7 +480,9 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     verification = {}
     if comps.get("verify") and sentences:
         from .verify import indirect_numbers
-        texts = {n: passages[n - 1].text for n in valid}
+        # Le juge voit les passages avec la même étiquette que le rédacteur (source, rang, produit).
+        texts = {n: f"{_evidence_label(passages[n - 1])}\n{passages[n - 1].text[:PASSAGE_CHARS]}"
+                 for n in valid}
         result = comps["verify"]([(s["texte"], s["citations"]) for s in sentences], texts,
                                  indirect_numbers(flags), llm)
         for s, check in zip(sentences, result.sentences):

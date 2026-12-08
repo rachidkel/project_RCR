@@ -119,3 +119,20 @@ def test_cache_never_contains_the_key(tmp_path):
     content = (tmp_path / "cache.jsonl").read_text(encoding="utf-8")
     assert "test-key" not in content
     assert json.loads(content)["model"] == "openai/gpt-oss-120b"
+
+
+def test_reasoning_effort_is_sent_and_part_of_the_cache_key(tmp_path):
+    fake = FakeGroq()
+    llm = client(tmp_path, fake)
+    llm.complete(MSG, purpose="t")
+    llm.complete(MSG, purpose="t", reasoning_effort="low")
+    assert "reasoning_effort" not in fake.calls[0]
+    assert fake.calls[1]["reasoning_effort"] == "low" and len(fake.calls) == 2
+
+
+def test_without_reasoning_effort_old_cache_keys_are_unchanged(tmp_path):
+    from pharmeazor.llm import cache_key
+    llm = client(tmp_path, FakeGroq())
+    llm.complete(MSG, purpose="t")
+    old = cache_key(llm.model, MSG, {"max_tokens": 1000, "temperature": 0.0, "json_mode": False})
+    assert old in llm._load_cache()
