@@ -163,15 +163,13 @@ def test_topical_rcp_is_flagged_in_rules_and_in_answer():
     assert any("topique" in f for f in ans.flags)
 
 
-def test_registry_conflict_is_detected_and_flagged():
+def test_registry_conflict_is_detected_at_field_level_and_flagged():
     miph = _ev(
         "nomenclature:ramipril",
         "S_MIPH_NOMENCLATURE",
         2,
         "RAMIPRIL — marques : RAMINORM, TRIATEC",
         dci="RAMIPRIL",
-        marques=["RAMINORM", "TRIATEC"],
-        dosages=["5MG", "10MG"],
     )
     dz = _ev(
         "nomenclature_dz:ramipril",
@@ -179,13 +177,54 @@ def test_registry_conflict_is_detected_and_flagged():
         2,
         "NOMENCLATURE DZ — RAMIPRIL — marques : RAMINORM, RAMITEC, TRIATEC",
         inn="RAMIPRIL",
-        marques=["RAMINORM", "RAMITEC", "TRIATEC"],
-        dosages=["5MG", "10MG"],
     )
-    rep = apply_rules([dz, miph], _analysis(intent="unknown"))
-    assert rep.conflicts and rep.conflicts[0]["dci"] == "RAMIPRIL"
-    assert "RAMITEC" in rep.conflicts[0]["only_in_lower"]
-    assert any(cid == "nomenclature_dz:ramipril" and "désaccord" in msg for cid, msg in rep.flagged)
+    rep = apply_rules([dz, miph], _analysis(intent="dosage"))
+    assert rep.conflicts
+    for conflict in rep.conflicts:
+        assert conflict["dci"] == "RAMIPRIL"
+        for key in ("field", "value_kept", "source_kept", "date_kept",
+                    "value_other", "source_other", "date_other", "display"):
+            assert key in conflict
+    assert any(cid == "nomenclature_dz:ramipril" and "Désaccord détecté" in msg
+               for cid, msg in rep.flagged)
+
+
+def test_a_true_conflict_is_shown_in_the_answer_and_the_trace():
+    miph = {
+        "chunk_id": "nomenclature:ramipril",
+        "source_id": "S_MIPH_NOMENCLATURE",
+        "text": "RAMIPRIL — marques : RAMINORM, TRIATEC",
+        "metadata": {"dci": "RAMIPRIL"},
+        "signals": ["canonical@1"],
+        "_rank": 2,
+    }
+    dz = {
+        "chunk_id": "nomenclature_dz:ramipril",
+        "source_id": "S_DZ_NOMENCLATURE",
+        "text": "NOMENCLATURE DZ — RAMIPRIL — statut F",
+        "metadata": {"inn": "RAMIPRIL"},
+        "signals": ["canonical@1"],
+        "_rank": 2,
+    }
+    llm = FakeLLM(good(citations=[1]))
+    ans = A.answer(
+        "Quels dosages existent pour le ramipril ?",
+        retriever=FakeRetriever([miph, dz]),
+        llm=llm,
+        components={
+            "chain": None,
+            "rules": lambda ev, an: vars(apply_rules(ev, an)),
+            "numbers": A._fallback_check_numbers,
+            "source_info": source_info,
+            "verify": None,
+        },
+    )
+    assert ans.trace["conflicts"]
+    assert any("Désaccord détecté" in limit for limit in ans.limits)
+    # Le désaccord est affiché après coup : le prompt envoyé au modèle ne change pas
+    # (gel du mercredi, cache intact).
+    prompt = " ".join(m["content"] for m in llm.calls[0]["messages"])
+    assert "Désaccord détecté" not in prompt
 
 
 def test_absence_note_and_extra_refusal():

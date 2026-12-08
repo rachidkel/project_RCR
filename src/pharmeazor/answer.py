@@ -400,6 +400,9 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
 
     # 3. Règles explicites (W3).
     report = comps["rules"](evidence, analysis)
+    conflicts = list(report.get("conflicts", []))
+    if conflicts:
+        trace["conflicts"] = conflicts
     if report.get("refusal"):
         return Answer(question, "refused", report["refusal"], "", [], "élevée",
                       ["Question hors du périmètre du système."], trace=trace)
@@ -419,13 +422,15 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     passages = sorted(top, key=lambda ev: ev.authority_rank)
     flagged = dict(report.get("flagged", []))
     # notes : ce que le lecteur doit voir ; prompt_notes : en plus, l'explication des preuves
-    # indirectes, destinée au modèle seulement.
+    # indirectes, destinée au modèle seulement. Les désaccords (W3) sont ajoutés aux
+    # limites après l'appel au modèle : le prompt reste inchangé (gel du mercredi).
     notes = [ABSENCE_NOTE.format(pair=p) for p in absences] + list(report.get("absence_notes", []))
     prompt_notes = notes + _related_notes(absences, related)
     trace["passages"] = [ev.chunk_id for ev in passages]
     if not passages:
         return Answer(question, "cannot_conclude", CANNOT_CONCLUDE, "", [], "faible",
-                      notes or ["Aucun passage pertinent trouvé."], trace=trace)
+                      (notes + [c["display"] for c in conflicts if c.get("display")])
+                      or ["Aucun passage pertinent trouvé."], trace=trace)
 
     # 4. Modèle de langage (avec cache).
     llm = llm or LLMClient()
@@ -459,6 +464,10 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
 
     limits = [str(x) for x in data.get("limites", []) if str(x).strip()]
     limits += [n for n in notes if n not in limits]
+    # Un vrai désaccord trouvé dans les preuves est affiché avec les deux valeurs
+    # et leurs dates (W3) ; il n'entre pas dans le prompt (gel du mercredi).
+    limits += [c["display"] for c in conflicts
+               if c.get("display") and c["display"] not in limits]
     if not data.get("peut_conclure", True) or not citations:
         return Answer(question, "cannot_conclude", CANNOT_CONCLUDE,
                       " ".join(_with_refs(s) for s in sentences if s["part"] == "explication"),
