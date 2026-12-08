@@ -288,3 +288,50 @@ def test_real_corpus_passages_carry_their_authority():
     assert cited.authority_rank == retriever.by_id[cited.chunk_id]["authority_rank"]
     assert "AINS" in llm.calls[0]["messages"][1]["content"] or \
         "ANTI-INFLAMMATOIRES" in llm.calls[0]["messages"][1]["content"]
+
+
+# ---------------------------------------------------------------- semaine 5 : une citation par phrase
+def per_sentence(**over):
+    data = {"peut_conclure": True,
+            "reponse_courte": [{"texte": "Association possible avec précaution d'emploi.",
+                                "citations": [2]}],
+            "explication": [{"texte": "Il faut surveiller la fonction rénale.", "citations": [2]},
+                            {"texte": "La posologie est de 400 mg trois fois par jour.",
+                             "citations": [1, 9]}],
+            "confiance": "élevée", "limites": []}
+    data.update(over)
+    return data
+
+
+def test_prompt_asks_for_one_citation_list_per_sentence():
+    _, llm = ask(per_sentence())
+    system = llm.calls[0]["messages"][0]["content"]
+    assert '"texte"' in system and "phrase par phrase" in system
+
+
+def test_each_sentence_is_shown_with_its_own_citations():
+    ans, _ = ask(per_sentence())
+    assert ans.short.startswith("Association possible avec précaution d'emploi [2].")
+    assert ans.explanation == ("Il faut surveiller la fonction rénale [2]. "
+                               "La posologie est de 400 mg trois fois par jour [1].")
+    assert [c.n for c in ans.citations] == [1, 2]
+    assert "citation [9] inexistante retirée" in ans.flags
+
+
+def test_sentences_are_kept_for_the_checker():
+    ans, _ = ask(per_sentence())
+    assert [(s["part"], s["citations"]) for s in ans.sentences] == [
+        ("short", [2]), ("explication", [2]), ("explication", [1])]
+
+
+def test_reference_already_written_in_the_sentence_is_not_repeated():
+    ans, _ = ask(per_sentence(explication=[{"texte": "Surveiller la fonction rénale [2].",
+                                            "citations": [2]}]))
+    assert ans.explanation == "Surveiller la fonction rénale [2]."
+
+
+def test_old_cached_format_is_still_read_sentence_by_sentence():
+    ans, _ = ask(good(explication="Hydrater [2]. Surveiller la fonction rénale [2].",
+                      citations=[2]))
+    assert [s["citations"] for s in ans.sentences if s["part"] == "explication"] == [[2], [2]]
+    assert ans.explanation == "Hydrater [2]. Surveiller la fonction rénale [2]."

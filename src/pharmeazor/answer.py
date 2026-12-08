@@ -91,6 +91,7 @@ class Answer:
     blocked_numbers: list[str] = field(default_factory=list)
     flags: list[str] = field(default_factory=list)
     trace: dict = field(default_factory=dict)
+    sentences: list[dict] = field(default_factory=list)   # [{"part", "texte", "citations"}]
 
 
 # ---------------------------------------------------------------- versions minimales
@@ -202,7 +203,7 @@ def _as_dict(obj):
 SYSTEM = """Tu es l'assistant documentaire d'un pharmacien d'officine en Algérie.
 Règles absolues :
 - Réponds en français, UNIQUEMENT à partir des passages numérotés fournis. N'ajoute aucune connaissance extérieure.
-- Chaque affirmation doit pouvoir être rattachée à un passage ; cite les numéros des passages utilisés.
+- Écris phrase par phrase. Chaque phrase porte la liste des numéros des passages qui la soutiennent ; une phrase qu'aucun passage ne soutient n'est pas écrite.
 - Recopie les chiffres (doses, durées, seuils) exactement comme dans le passage, sans les convertir.
 - Ne prescris rien, ne choisis aucun traitement, ne pose aucun diagnostic.
 - Pour une interaction, donne le niveau tel qu'écrit dans le passage ; s'il y en a plusieurs, le plus grave.
@@ -212,8 +213,49 @@ Règles absolues :
 - L'absence d'interaction dans les passages ne signifie jamais que l'association est sans risque.
 - Mets peut_conclure à false seulement si aucun passage n'est pertinent pour la question.
 Réponds avec un objet JSON et rien d'autre :
-{"peut_conclure": true, "reponse_courte": "...", "explication": "...",
- "citations": [1, 2], "confiance": "élevée|moyenne|faible", "limites": ["..."]}"""
+{"peut_conclure": true,
+ "reponse_courte": [{"texte": "...", "citations": [1]}],
+ "explication": [{"texte": "...", "citations": [1, 2]}, {"texte": "...", "citations": [2]}],
+ "confiance": "élevée|moyenne|faible", "limites": ["..."]}"""
+
+
+_TRAILING_REFS = re.compile(r"(?:\s*\[\d+(?:\s*[-–,;]\s*\d+)*\])+\s*([.!?]?)\s*$")
+
+
+def _sentences(value, part: str) -> list[dict]:
+    """Phrases et numéros cités, au nouveau format (liste de {"texte", "citations"}) ou à
+    l'ancien (une chaîne : les numéros sont lus dans le texte, ex. réponses en cache de la semaine 4)."""
+    from .verify import cited_numbers, split_sentences
+    out = []
+    if isinstance(value, list):
+        for item in value:
+            if isinstance(item, dict):
+                text = str(item.get("texte", "")).strip()
+                cites = [n for n in item.get("citations", []) if isinstance(n, int)]
+            else:
+                text, cites = str(item).strip(), []
+            cites = list(dict.fromkeys(cites + cited_numbers(text)))
+            if text:
+                out.append({"part": part, "texte": _TRAILING_REFS.sub(r"\1", text).strip(),
+                            "citations": cites})
+    elif str(value or "").strip():
+        for text in split_sentences(str(value)):
+            out.append({"part": part, "texte": _TRAILING_REFS.sub(r"\1", text).strip(),
+                        "citations": cited_numbers(text)})
+    return out
+
+
+def _with_refs(sentence: dict) -> str:
+    """« Phrase. » + [1, 2] -> « Phrase [1, 2]. » (les numéros déjà écrits dans la phrase ne
+    sont pas répétés)."""
+    from .verify import cited_numbers
+    text = sentence["texte"]
+    cites = [n for n in sentence["citations"] if n not in cited_numbers(text)]
+    if not cites:
+        return text
+    ref = "[" + ", ".join(map(str, cites)) + "]"
+    end = text[-1] if text[-1:] in ".!?" else ""
+    return f"{text[:-1] if end else text} {ref}{end or '.'}"
 
 
 def _evidence_label(ev: Evidence) -> str:
@@ -361,10 +403,15 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
                       ["Réponse du modèle illisible : aucune information affichée."],
                       flags=["réponse du modèle non conforme"], trace=trace)
 
-    # 5. Citations : seulement des numéros de passages réellement fournis.
-    asked = [n for n in data.get("citations", []) if isinstance(n, int)]
-    valid = [n for n in dict.fromkeys(asked) if 1 <= n <= len(passages)]
+    # 5. Citations : une liste par phrase ; seuls les numéros de passages fournis sont gardés.
+    sentences = (_sentences(data.get("reponse_courte"), "short")
+                 + _sentences(data.get("explication"), "explication"))
+    top = [n for n in data.get("citations", []) if isinstance(n, int)]   # ancien format
+    asked = list(dict.fromkeys([n for s in sentences for n in s["citations"]] + top))
+    valid = sorted(n for n in asked if 1 <= n <= len(passages))
     flags = [f"citation [{n}] inexistante retirée" for n in asked if n not in valid]
+    for s in sentences:
+        s["citations"] = [n for n in s["citations"] if n in valid]
     citations = []
     for n in valid:
         ev = passages[n - 1]
@@ -378,12 +425,13 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     limits = [str(x) for x in data.get("limites", []) if str(x).strip()]
     limits += [n for n in notes if n not in limits]
     if not data.get("peut_conclure", True) or not citations:
-        return Answer(question, "cannot_conclude", CANNOT_CONCLUDE, data.get("explication", ""),
+        return Answer(question, "cannot_conclude", CANNOT_CONCLUDE,
+                      " ".join(_with_refs(s) for s in sentences if s["part"] == "explication"),
                       citations, "faible", limits or ["Les passages ne contiennent pas la réponse."],
-                      flags=flags, trace=trace)
+                      flags=flags, trace=trace, sentences=sentences)
 
-    short = str(data.get("reponse_courte", "")).strip()
-    explanation = str(data.get("explication", "")).strip()
+    short = " ".join(_with_refs(s) for s in sentences if s["part"] == "short")
+    explanation = " ".join(_with_refs(s) for s in sentences if s["part"] == "explication")
 
     # 6. Contrôle des chiffres (W4) : un chiffre absent des passages cités est bloqué.
     cited_texts = [passages[n - 1].text for n in valid]
@@ -411,7 +459,7 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
         confidence = "moyenne"
 
     return Answer(question, "answered", short, explanation, citations, confidence, limits,
-                  blocked, flags, trace)
+                  blocked, flags, trace, sentences)
 
 
 # ---------------------------------------------------------------- affichage
