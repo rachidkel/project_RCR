@@ -30,6 +30,11 @@ from .textnorm import norm
 TOP_K = 12                # passages demandés à la recherche (6 au plus envoyés au modèle)
 MAX_PASSAGES = 6          # passages envoyés au modèle
 PASSAGE_CHARS = 1100      # longueur maximale d'un passage dans le prompt
+ANSWER_MAX_TOKENS = 2000  # sortie, raisonnement caché compris (1 000 coupait Q3 avant le JSON)
+REASONING_EFFORT = "low"  # moins de raisonnement caché : la réponse tient dans la limite
+
+REMOVED_SHORT = ("Réponse courte retirée : aucune de ses phrases n'est étayée par les "
+                 "passages cités. Voir l'explication et les sources.")
 
 REFUSAL = ("Je ne peux pas répondre à cette question : le système aide à retrouver et à "
            "vérifier l'information sur les médicaments, il ne prescrit pas, ne choisit pas "
@@ -40,6 +45,7 @@ ABSENCE_NOTE = ("Aucune entrée n'a été trouvée pour {pair} dans le Thésauru
 
 REGISTRY_PREFIXES = ("nomenclature", "nomenclature_dz", "pharmnet", "dwa")
 INTERACTION_INTENTS = {"interaction", "contraindication"}
+DOSE_WORDS = {"posologie", "posologies", "dose", "doses", "dosage", "dosages"}
 RELATED_NOTE = ("Pas d'entrée directe pour {pair}. Les passages marqués PREUVE INDIRECTE portent "
                 "sur des classes voisines ({classes}), rattachées par la classe {via} : ce sont des "
                 "interactions de classe, pas des interactions propres à ce médicament.")
@@ -91,6 +97,8 @@ class Answer:
     blocked_numbers: list[str] = field(default_factory=list)
     flags: list[str] = field(default_factory=list)
     trace: dict = field(default_factory=dict)
+    sentences: list[dict] = field(default_factory=list)   # [{"part", "texte", "citations"}]
+    verification: dict = field(default_factory=dict)      # verdict de chaque phrase (semaine 5)
 
 
 # ---------------------------------------------------------------- versions minimales
@@ -175,6 +183,8 @@ def _components():
     """Modules W2/W3/W4 s'ils sont fusionnés, sinon les versions minimales."""
     comps = {"chain": None, "rules": _fallback_rules,
              "numbers": _fallback_check_numbers, "source_info": _fallback_source_info}
+    from . import verify  # semaine 5 : vérification phrase par phrase
+    comps["verify"] = verify.verify
     try:
         from . import chains  # W2
         comps["chain"] = chains.run_chain
@@ -202,7 +212,8 @@ def _as_dict(obj):
 SYSTEM = """Tu es l'assistant documentaire d'un pharmacien d'officine en Algérie.
 Règles absolues :
 - Réponds en français, UNIQUEMENT à partir des passages numérotés fournis. N'ajoute aucune connaissance extérieure.
-- Chaque affirmation doit pouvoir être rattachée à un passage ; cite les numéros des passages utilisés.
+- Écris phrase par phrase. Chaque phrase porte la liste des numéros des passages qui la soutiennent ; une phrase qu'aucun passage ne soutient n'est pas écrite.
+- Sois bref : une ou deux phrases pour la réponse courte, au plus six pour l'explication.
 - Recopie les chiffres (doses, durées, seuils) exactement comme dans le passage, sans les convertir.
 - Ne prescris rien, ne choisis aucun traitement, ne pose aucun diagnostic.
 - Pour une interaction, donne le niveau tel qu'écrit dans le passage ; s'il y en a plusieurs, le plus grave.
@@ -212,14 +223,57 @@ Règles absolues :
 - L'absence d'interaction dans les passages ne signifie jamais que l'association est sans risque.
 - Mets peut_conclure à false seulement si aucun passage n'est pertinent pour la question.
 Réponds avec un objet JSON et rien d'autre :
-{"peut_conclure": true, "reponse_courte": "...", "explication": "...",
- "citations": [1, 2], "confiance": "élevée|moyenne|faible", "limites": ["..."]}"""
+{"peut_conclure": true,
+ "reponse_courte": [{"texte": "...", "citations": [1]}],
+ "explication": [{"texte": "...", "citations": [1, 2]}, {"texte": "...", "citations": [2]}],
+ "confiance": "élevée|moyenne|faible", "limites": ["..."]}"""
+
+
+_TRAILING_REFS = re.compile(r"(?:\s*\[\d+(?:\s*[-–,;]\s*\d+)*\])+\s*([.!?]?)\s*$")
+
+
+def _sentences(value, part: str) -> list[dict]:
+    """Phrases et numéros cités, au nouveau format (liste de {"texte", "citations"}) ou à
+    l'ancien (une chaîne : les numéros sont lus dans le texte, ex. réponses en cache de la semaine 4)."""
+    from .verify import cited_numbers, split_sentences
+    out = []
+    if isinstance(value, list):
+        for item in value:
+            if isinstance(item, dict):
+                text = str(item.get("texte", "")).strip()
+                cites = [n for n in item.get("citations", []) if isinstance(n, int)]
+            else:
+                text, cites = str(item).strip(), []
+            cites = list(dict.fromkeys(cites + cited_numbers(text)))
+            if text:
+                out.append({"part": part, "texte": _TRAILING_REFS.sub(r"\1", text).strip(),
+                            "citations": cites})
+    elif str(value or "").strip():
+        for text in split_sentences(str(value)):
+            out.append({"part": part, "texte": _TRAILING_REFS.sub(r"\1", text).strip(),
+                        "citations": cited_numbers(text), "legacy": True})
+    return out
+
+
+def _with_refs(sentence: dict) -> str:
+    """« Phrase. » + [1, 2] -> « Phrase [1, 2]. » (les numéros déjà écrits dans la phrase ne
+    sont pas répétés)."""
+    from .verify import cited_numbers
+    text = sentence["texte"]
+    cites = [n for n in sentence["citations"] if n not in cited_numbers(text)]
+    if not cites:
+        return text
+    ref = "[" + ", ".join(map(str, cites)) + "]"
+    end = text[-1] if text[-1:] in ".!?" else ""
+    return f"{text[:-1] if end else text} {ref}{end or '.'}"
 
 
 def _evidence_label(ev: Evidence) -> str:
     rank = {1: "officielle algérienne (rang 1)", 2: "officielle algérienne (rang 2)",
             3: "référence étrangère (rang 3)", 4: "site professionnel non officiel (rang 4)"}
     parts = [ev.source_name or ev.source_id, rank.get(ev.authority_rank, f"rang {ev.authority_rank}")]
+    if ev.source_id == "S_ANPP_RCP" and ev.metadata.get("product"):
+        parts.append(f"produit : {ev.metadata['product']}")   # la posologie vaut pour cette forme
     if ev.metadata.get("niveau"):
         parts.append(f"niveau : {ev.metadata['niveau']}")
     if any("related_class" in w for w in ev.why):
@@ -260,6 +314,17 @@ def _to_evidence(results, by_id: dict) -> list[Evidence]:
     return out
 
 
+def _asks_dose(question: str) -> bool:
+    return bool(DOSE_WORDS & set(norm(question).split()))
+
+
+def _is_rcp_dosing(ev: Evidence) -> bool:
+    """Section 4.2 (posologie) d'un RCP de l'ANPP, trouvée par la chaîne ou par la recherche."""
+    if any("rcp_4.2" in w for w in ev.why):
+        return True
+    return ev.source_id == "S_ANPP_RCP" and ev.chunk_id.split(":")[-1].split("#")[0] == "4.2"
+
+
 def _graph_priority(ev: Evidence) -> int:
     """0 = preuve directe du graphe, 1 = par une classe, 2 = classe voisine, 3 = hors graphe."""
     signals = " ".join(ev.why)
@@ -290,11 +355,13 @@ def _default_retriever():
 def _call(llm: LLMClient, messages) -> str:
     """Mode JSON de Groq ; si le paramètre est refusé, même appel sans lui."""
     try:
-        return llm.complete(messages, purpose="answer", json_mode=True).text
+        return llm.complete(messages, purpose="answer", json_mode=True,
+                            max_tokens=ANSWER_MAX_TOKENS, reasoning_effort=REASONING_EFFORT).text
     except LLMError as err:
         if "400" not in str(err):
             raise
-        return llm.complete(messages, purpose="answer").text
+        return llm.complete(messages, purpose="answer", max_tokens=ANSWER_MAX_TOKENS,
+                            reasoning_effort=REASONING_EFFORT).text
 
 
 def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = None,
@@ -342,7 +409,14 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     graph_first = analysis.intent in INTERACTION_INTENTS
     selected = sorted(report["kept"], key=lambda ev: (
         _graph_priority(ev) if graph_first else 0, order.get(ev.chunk_id, len(order))))
-    passages = sorted(selected[:MAX_PASSAGES], key=lambda ev: ev.authority_rank)
+    top = selected[:MAX_PASSAGES]
+    # Question de dose : une place est gardée pour la posologie du RCP si elle a été trouvée.
+    if _asks_dose(question) and not any(_is_rcp_dosing(ev) for ev in top):
+        dosing = next((ev for ev in selected[MAX_PASSAGES:] if _is_rcp_dosing(ev)), None)
+        if dosing is not None:
+            top = top[:MAX_PASSAGES - 1] + [dosing]
+            trace["rcp_slot"] = dosing.chunk_id
+    passages = sorted(top, key=lambda ev: ev.authority_rank)
     flagged = dict(report.get("flagged", []))
     # notes : ce que le lecteur doit voir ; prompt_notes : en plus, l'explication des preuves
     # indirectes, destinée au modèle seulement.
@@ -361,10 +435,18 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
                       ["Réponse du modèle illisible : aucune information affichée."],
                       flags=["réponse du modèle non conforme"], trace=trace)
 
-    # 5. Citations : seulement des numéros de passages réellement fournis.
-    asked = [n for n in data.get("citations", []) if isinstance(n, int)]
-    valid = [n for n in dict.fromkeys(asked) if 1 <= n <= len(passages)]
+    # 5. Citations : une liste par phrase ; seuls les numéros de passages fournis sont gardés.
+    sentences = (_sentences(data.get("reponse_courte"), "short")
+                 + _sentences(data.get("explication"), "explication"))
+    top = [n for n in data.get("citations", []) if isinstance(n, int)]   # ancien format
+    for s in sentences:            # ancien format : la liste globale vaut pour toute phrase sans numéro
+        if s.pop("legacy", False) and not s["citations"]:
+            s["citations"] = list(top)
+    asked = list(dict.fromkeys([n for s in sentences for n in s["citations"]] + top))
+    valid = sorted(n for n in asked if 1 <= n <= len(passages))
     flags = [f"citation [{n}] inexistante retirée" for n in asked if n not in valid]
+    for s in sentences:
+        s["citations"] = [n for n in s["citations"] if n in valid]
     citations = []
     for n in valid:
         ev = passages[n - 1]
@@ -378,12 +460,13 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     limits = [str(x) for x in data.get("limites", []) if str(x).strip()]
     limits += [n for n in notes if n not in limits]
     if not data.get("peut_conclure", True) or not citations:
-        return Answer(question, "cannot_conclude", CANNOT_CONCLUDE, data.get("explication", ""),
+        return Answer(question, "cannot_conclude", CANNOT_CONCLUDE,
+                      " ".join(_with_refs(s) for s in sentences if s["part"] == "explication"),
                       citations, "faible", limits or ["Les passages ne contiennent pas la réponse."],
-                      flags=flags, trace=trace)
+                      flags=flags, trace=trace, sentences=sentences)
 
-    short = str(data.get("reponse_courte", "")).strip()
-    explanation = str(data.get("explication", "")).strip()
+    short = " ".join(_with_refs(s) for s in sentences if s["part"] == "short")
+    explanation = " ".join(_with_refs(s) for s in sentences if s["part"] == "explication")
 
     # 6. Contrôle des chiffres (W4) : un chiffre absent des passages cités est bloqué.
     cited_texts = [passages[n - 1].text for n in valid]
@@ -392,6 +475,31 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     short, explanation = mask_numbers(short, blocked), mask_numbers(explanation, blocked)
     if blocked:
         flags.append(f"{len(blocked)} chiffre(s) absent(s) des passages cités, bloqué(s)")
+
+    # 6b. Vérification phrase par phrase : une phrase non étayée n'est pas affichée.
+    verification = {}
+    if comps.get("verify") and sentences:
+        from .verify import indirect_numbers
+        # Le juge voit les passages avec la même étiquette que le rédacteur (source, rang, produit).
+        texts = {n: f"{_evidence_label(passages[n - 1])}\n{passages[n - 1].text[:PASSAGE_CHARS]}"
+                 for n in valid}
+        result = comps["verify"]([(s["texte"], s["citations"]) for s in sentences], texts,
+                                 indirect_numbers(flags), llm)
+        for s, check in zip(sentences, result.sentences):
+            s.update(supported=check.supported, method=check.method, reason=check.reason)
+        kept = [s for s in sentences if s.get("supported") is not False]
+        removed = [s for s in sentences if s.get("supported") is False]
+        verification = {"rate": result.rate, "calls": result.calls,
+                        "removed": [s["texte"] for s in removed], "sentences": sentences}
+        if removed:
+            # Réponse courte vide : la note d'absence des règles, sinon un avis de retrait.
+            short = (" ".join(_with_refs(s) for s in kept if s["part"] == "short")
+                     or (notes[0] if notes else REMOVED_SHORT))
+            explanation = " ".join(_with_refs(s) for s in kept if s["part"] == "explication")
+            short, explanation = mask_numbers(short, blocked), mask_numbers(explanation, blocked)
+            flags += [f"phrase retirée (non étayée) : « {s['texte']} » — {s['reason']}"
+                      for s in removed]
+        trace["verification"] = {"rate": result.rate, "removed": verification["removed"]}
 
     # 7. Les règles ont le dernier mot sur le niveau d'interaction.
     # (seulement pour une question d'interaction : une question de dosage n'a pas de niveau).
@@ -405,13 +513,14 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
     if confidence not in ("élevée", "moyenne", "faible"):
         confidence = "moyenne"
     cited = [passages[n - 1] for n in valid]
-    if blocked or all(any("related_class" in w for w in ev.why) for ev in cited):
+    if blocked or verification.get("removed") or \
+            all(any("related_class" in w for w in ev.why) for ev in cited):
         confidence = "faible"
     elif confidence == "élevée" and any(ev.authority_rank >= 4 for ev in cited):
         confidence = "moyenne"
 
     return Answer(question, "answered", short, explanation, citations, confidence, limits,
-                  blocked, flags, trace)
+                  blocked, flags, trace, sentences, verification)
 
 
 # ---------------------------------------------------------------- affichage

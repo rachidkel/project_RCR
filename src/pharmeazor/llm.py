@@ -128,9 +128,15 @@ class LLMClient:
 
     # ------------------------------------------------------------- appel
     def complete(self, messages, *, purpose: str, max_tokens: int = DEFAULT_MAX_TOKENS,
-                 temperature: float = 0.0, json_mode: bool = False) -> LLMResult:
-        """Renvoie la réponse du modèle, depuis le cache si elle y est déjà."""
+                 temperature: float = 0.0, json_mode: bool = False,
+                 reasoning_effort: str | None = None) -> LLMResult:
+        """Renvoie la réponse du modèle, depuis le cache si elle y est déjà.
+
+        reasoning_effort ("low" | "medium" | "high") : raisonnement caché de gpt-oss, qui compte
+        dans max_tokens. Absent par défaut, pour garder les clés de cache existantes."""
         params = {"max_tokens": max_tokens, "temperature": temperature, "json_mode": json_mode}
+        if reasoning_effort:
+            params["reasoning_effort"] = reasoning_effort
         key = cache_key(self.model, messages, params)
         hit = self._load_cache().get(key)
         if hit is not None:
@@ -152,6 +158,8 @@ class LLMClient:
                    "temperature": temperature, "max_tokens": max_tokens}
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+        if reasoning_effort:
+            payload["reasoning_effort"] = reasoning_effort
 
         body = self._post(payload)
         choice = body["choices"][0]

@@ -288,3 +288,185 @@ def test_real_corpus_passages_carry_their_authority():
     assert cited.authority_rank == retriever.by_id[cited.chunk_id]["authority_rank"]
     assert "AINS" in llm.calls[0]["messages"][1]["content"] or \
         "ANTI-INFLAMMATOIRES" in llm.calls[0]["messages"][1]["content"]
+
+
+# ---------------------------------------------------------------- semaine 5 : une citation par phrase
+def per_sentence(**over):
+    data = {"peut_conclure": True,
+            "reponse_courte": [{"texte": "Association possible avec précaution d'emploi.",
+                                "citations": [2]}],
+            "explication": [{"texte": "Il faut surveiller la fonction rénale.", "citations": [2]},
+                            {"texte": "La posologie est de 400 mg trois fois par jour.",
+                             "citations": [1, 9]}],
+            "confiance": "élevée", "limites": []}
+    data.update(over)
+    return data
+
+
+def test_prompt_asks_for_one_citation_list_per_sentence():
+    _, llm = ask(per_sentence())
+    system = llm.calls[0]["messages"][0]["content"]
+    assert '"texte"' in system and "phrase par phrase" in system
+
+
+def test_each_sentence_is_shown_with_its_own_citations():
+    ans, _ = ask(per_sentence())
+    assert ans.short.startswith("Association possible avec précaution d'emploi [2].")
+    assert ans.explanation == ("Il faut surveiller la fonction rénale [2]. "
+                               "La posologie est de 400 mg trois fois par jour [1].")
+    assert [c.n for c in ans.citations] == [1, 2]
+    assert "citation [9] inexistante retirée" in ans.flags
+
+
+def test_sentences_are_kept_for_the_checker():
+    ans, _ = ask(per_sentence())
+    assert [(s["part"], s["citations"]) for s in ans.sentences] == [
+        ("short", [2]), ("explication", [2]), ("explication", [1])]
+
+
+def test_reference_already_written_in_the_sentence_is_not_repeated():
+    ans, _ = ask(per_sentence(explication=[{"texte": "Surveiller la fonction rénale [2].",
+                                            "citations": [2]}]))
+    assert ans.explanation == "Surveiller la fonction rénale [2]."
+
+
+def test_old_cached_format_is_still_read_sentence_by_sentence():
+    ans, _ = ask(good(explication="Hydrater [2]. Surveiller la fonction rénale [2].",
+                      citations=[2]))
+    assert [s["citations"] for s in ans.sentences if s["part"] == "explication"] == [[2], [2]]
+    assert ans.explanation == "Hydrater [2]. Surveiller la fonction rénale [2]."
+
+
+# ---------------------------------------------------------------- semaine 5 : place gardée pour la posologie
+DOSE_INTERACTION_Q = ("Peut-on associer l'ibuprofène et le ramipril, et quelle est la posologie "
+                      "maximale ?")
+CLASS_ENTRIES = [result(f"thesaurus:ains:56:{i}", "S_ANSM_THESAURUS",
+                        f"AINS + classe {i} — Précaution d'emploi.", 3, ["graph:class@1"],
+                        niveau="Précaution d'emploi") for i in range(20, 26)]
+GEL = result("anpp:gel:4.2", "S_ANPP_RCP", "Posologie : 3 applications par jour.", 1,
+             ["chain:rcp_4.2"], product="GELFEN 5 %, Gel")
+
+
+def test_dose_question_keeps_one_slot_for_the_rcp_posology():
+    ans, llm = ask(per_sentence(), results=CLASS_ENTRIES + [RCP], question=DOSE_INTERACTION_Q)
+    user = llm.calls[0]["messages"][1]["content"]
+    assert "400 mg trois fois par jour" in user and user.count("[") >= 6
+    assert ans.trace["rcp_slot"] == "anpp:x:4.2"
+
+
+def test_without_a_dose_question_relevance_order_is_unchanged():
+    ans, llm = ask(per_sentence(), results=CLASS_ENTRIES + [RCP])
+    assert "400 mg" not in llm.calls[0]["messages"][1]["content"]
+    assert "rcp_slot" not in ans.trace
+
+
+def test_rcp_passage_label_names_the_product_and_its_form():
+    _, llm = ask(per_sentence(), results=CLASS_ENTRIES[:2] + [GEL], question=DOSE_INTERACTION_Q)
+    assert "produit : GELFEN 5 %, Gel" in llm.calls[0]["messages"][1]["content"]
+
+
+# ---------------------------------------------------------------- semaine 5 : vérification dans answer()
+class ByPurposeLLM:
+    """Une réponse pour la rédaction (« answer »), une autre pour le juge (« verify »)."""
+
+    def __init__(self, answer_reply, judge_reply):
+        self.replies = {"answer": answer_reply, "verify": judge_reply}
+        self.calls = []
+
+    def complete(self, messages, *, purpose, **kw):
+        self.calls.append({"purpose": purpose, "messages": messages})
+        reply = self.replies[purpose]
+        return LLMResult(reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False),
+                         False, 0, 0)
+
+
+def judged(*flags):
+    return {"phrases": [{"i": i, "etayee": f, "raison": "généralisation" if not f else "ok"}
+                        for i, f in enumerate(flags, 1)]}
+
+
+def ask_verified(reply, judge, results=(THES, RCP), question=Q):
+    from pharmeazor import verify
+    llm = ByPurposeLLM(reply, judge)
+    ans = A.answer(question, retriever=FakeRetriever(list(results)), llm=llm,
+                   components=dict(COMPONENTS, verify=verify.verify))
+    return ans, llm
+
+
+def test_unsupported_sentence_is_removed_flagged_and_lowers_confidence():
+    reply = per_sentence(explication=[
+        {"texte": "Il faut surveiller la fonction rénale.", "citations": [2]},
+        {"texte": "La précaution concerne les formes orales classiques.", "citations": [2]}])
+    ans, llm = ask_verified(reply, judged(True, True, False))
+    assert [c["purpose"] for c in llm.calls] == ["answer", "verify"]
+    assert ans.explanation == "Il faut surveiller la fonction rénale [2]."
+    assert any(f.startswith("phrase retirée (non étayée) : « La précaution concerne") for f in ans.flags)
+    assert ans.confidence == "faible"
+    assert ans.verification["rate"] == pytest.approx(2 / 3)
+    assert ans.trace["verification"]["removed"] == ["La précaution concerne les formes orales classiques."]
+
+
+def test_fully_supported_answer_is_unchanged():
+    ans, _ = ask_verified(per_sentence(explication=[
+        {"texte": "Il faut surveiller la fonction rénale.", "citations": [2]}]), judged(True, True))
+    assert ans.explanation == "Il faut surveiller la fonction rénale [2]."
+    assert ans.confidence == "élevée" and ans.verification["removed"] == []
+
+
+def test_short_answer_fully_removed_is_replaced_by_a_notice():
+    ans, _ = ask_verified(per_sentence(explication=[
+        {"texte": "Il faut surveiller la fonction rénale.", "citations": [2]}]), judged(False, True))
+    assert ans.short.startswith(A.REMOVED_SHORT)
+
+
+def test_sentence_without_citation_is_removed_without_asking_the_judge_about_it():
+    reply = per_sentence(explication=[
+        {"texte": "L'association est sans danger chez le sujet âgé.", "citations": []},
+        {"texte": "Il faut surveiller la fonction rénale.", "citations": [2]}])
+    ans, llm = ask_verified(reply, judged(True, True))
+    judge_prompt = llm.calls[1]["messages"][1]["content"]
+    assert "sans danger" not in judge_prompt and "sans danger" not in ans.explanation
+    assert any("aucun passage cité" in f for f in ans.flags)
+
+
+def test_judge_is_told_which_passages_are_indirect_evidence():
+    reply = per_sentence(reponse_courte=[{"texte": "Pas d'entrée directe ; les AINS avec les ARA II "
+                                                   "relèvent d'une précaution d'emploi.",
+                                          "citations": [1]}], explication=[])
+    _, llm = ask_verified(reply, judged(True), results=[RELATED])
+    assert "[1] PREUVE INDIRECTE" in llm.calls[1]["messages"][1]["content"]
+
+
+def test_answer_call_leaves_room_for_hidden_reasoning():
+    seen = []
+
+    class Recorder(FakeLLM):
+        def complete(self, messages, **kw):
+            seen.append(kw)
+            return super().complete(messages, **kw)
+
+    ask(per_sentence(), llm=Recorder(per_sentence()))
+    assert seen[0]["max_tokens"] == A.ANSWER_MAX_TOKENS >= 2000
+    assert seen[0]["reasoning_effort"] == "low"
+
+
+def test_judge_sees_the_same_passage_labels_as_the_writer():
+    ans, llm = ask_verified(per_sentence(explication=[
+        {"texte": "Le Thésaurus de l'ANSM demande de surveiller la fonction rénale.",
+         "citations": [2]}]), judged(True, True))
+    judge_prompt = llm.calls[1]["messages"][1]["content"]
+    assert "[2]" in judge_prompt and "S_ANSM_THESAURUS" in judge_prompt
+    assert "référence étrangère (rang 3)" in judge_prompt
+
+
+def test_removed_short_answer_falls_back_to_the_absence_note():
+    from pharmeazor import verify
+    reply = per_sentence(reponse_courte=[{"texte": "L'amlodipine relève d'une précaution d'emploi "
+                                                   "avec les AINS.", "citations": [1]}],
+                         explication=[{"texte": "Les AINS avec les ARA II relèvent d'une "
+                                                "précaution d'emploi.", "citations": [1]}])
+    llm = ByPurposeLLM(reply, judged(False, True))
+    ans = A.answer("Peut-on associer l'amlodipine avec les AINS ?",
+                   retriever=FakeRetriever([RELATED], absence=["amlodipine + AINS"]), llm=llm,
+                   components=dict(COMPONENTS, verify=verify.verify))
+    assert ans.short.startswith("Aucune entrée n'a été trouvée pour amlodipine + AINS")
