@@ -67,6 +67,20 @@ pip install -r requirements.txt
 copy .env.example .env      # then edit .env
 ```
 
+## Lancer l'interface
+
+```bash
+streamlit run app/streamlit_app.py
+```
+
+Sous Windows :
+
+```powershell
+.venv\Scripts\streamlit.exe run app\streamlit_app.py
+```
+
+Par défaut, l'interrupteur **Hors ligne (cache seulement)** est activé et les 4 questions de démonstration (Q3, ordonnance à 4 médicaments, dosage du paracétamol, refus hors périmètre) sont pré-remplies dans la barre latérale.
+
 ## Git workflow
  
 - Never commit directly to `main`.
