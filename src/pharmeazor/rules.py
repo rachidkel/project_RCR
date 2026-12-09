@@ -29,6 +29,8 @@ from pharmeazor.answer import (
     Evidence,
     severity,
 )
+from pharmeazor.conflicts import conflicts_for_sources
+from pharmeazor.normalize import canonical_key
 from pharmeazor.textnorm import norm
 
 SOURCES_YAML = Path(__file__).resolve().parents[2] / "config" / "sources.yaml"
@@ -159,65 +161,71 @@ def _authority_key(ev: Evidence) -> tuple[int, int]:
     return (ev.authority_rank, _SOURCE_PRIORITY.get(ev.source_id, 99))
 
 
-def _detect_registry_conflicts(kept: list[Evidence]) -> tuple[list[dict], list[tuple[str, str]]]:
-    """Compare les fiches de registres d'une même DCI présentes dans les preuves."""
-    by_dci: dict[str, list[Evidence]] = {}
-    for ev in kept:
-        prefix = ev.chunk_id.split(":", 1)[0]
-        if prefix not in REGISTRY_PREFIXES:
+def _dci_of(ev: Evidence) -> str:
+    """DCI canonique d'une fiche de registre (MIPH « dci », export DZ « inn »)."""
+    return canonical_key(ev.metadata.get("dci") or ev.metadata.get("inn") or "")
+
+
+_REGISTRY_SOURCES = {"S_MIPH_NOMENCLATURE", "S_DZ_NOMENCLATURE", "S_PHARMNET"}
+
+
+def _detect_registry_conflicts(kept: list[Evidence],
+                               analysis=None) -> tuple[list[dict], list[tuple[str, str]]]:
+    """Désaccords au niveau champ entre deux registres présents dans les preuves.
+
+    Une seule ligne par produit × champ × paire de sources (semaine 5, W3) :
+    statut, forme, dosage ou marque. Seuls les vrais désaccords sont affichés ;
+    une simple reformulation (« COMP. » / « COMPRIME ») est écartée.
+
+    On se limite aux DCI de la question et à trois désaccords, choisis dans
+    l'ordre statut > dosage > forme > marque : une réponse ne doit pas devenir
+    une liste de toutes les divergences des registres.
+    """
+    registry = [ev for ev in kept if ev.source_id in _REGISTRY_SOURCES]
+    sources = {ev.source_id for ev in registry}
+    if len(sources) < 2:
+        return [], []
+
+    entities = {
+        canonical_key(getattr(entity, "dci", "") or "")
+        for entity in (getattr(analysis, "entities", None) or [])
+    }
+    entities.discard("")
+
+    field_order = {"statut": 0, "dosage": 1, "forme": 2, "marque": 3}
+    found: dict[tuple[str, str, str], object] = {}
+    for ev in registry:
+        dci = _dci_of(ev)
+        if not dci or (entities and dci not in entities):
             continue
-        dci = norm(ev.metadata.get("dci") or ev.metadata.get("inn") or "")
-        if dci:
-            by_dci.setdefault(dci, []).append(ev)
+        for conflict in conflicts_for_sources(dci, sources):
+            if not conflict.true_disagreement:
+                continue
+            # Une seule ligne par produit et par champ : le couple MIPH/export
+            # passe avant export/Pharm'Net, qui dirait la même chose à l'envers.
+            found.setdefault((conflict.dci, conflict.product_key, conflict.field), conflict)
+
+    ordered = sorted(found.values(),
+                     key=lambda row: (field_order.get(row.field, 9), row.id))
+    selected, used_fields = [], set()
+    for row in ordered:
+        if row.field in used_fields:
+            continue
+        used_fields.add(row.field)
+        selected.append(row)
+        if len(selected) == 3:
+            break
 
     conflicts: list[dict] = []
     flagged: list[tuple[str, str]] = []
-    for dci, group in by_dci.items():
-        if len(group) < 2:
-            continue
-        ordered = sorted(group, key=_authority_key)
-        ref = ordered[0]
-        ref_brands = {norm(b): b for b in ref.metadata.get("marques", []) if b}
-        ref_doses = {norm(d): d for d in ref.metadata.get("dosages", []) if d}
-        for other in ordered[1:]:
-            other_brands = {norm(b): b for b in other.metadata.get("marques", []) if b}
-            only_other_brands = sorted(v for k, v in other_brands.items() if k not in ref_brands)
-            only_ref_brands = sorted(v for k, v in ref_brands.items() if k not in other_brands)
-            if only_other_brands and ref_brands:
-                summary = (
-                    f"{other.source_id} (rang {other.authority_rank}) liste "
-                    f"{len(only_other_brands)} marque(s) absente(s) de "
-                    f"{ref.source_id} (rang {ref.authority_rank}) : "
-                    f"{', '.join(only_other_brands[:5])}"
-                )
-                conflicts.append({
-                    "dci": dci.upper(),
-                    "field": "marques",
-                    "higher_source": ref.source_id,
-                    "lower_source": other.source_id,
-                    "only_in_lower": only_other_brands,
-                    "only_in_higher": only_ref_brands,
-                    "summary": summary,
-                })
-                flagged.append((other.chunk_id, f"désaccord entre sources : {summary}"))
-
-            other_doses = {norm(d): d for d in other.metadata.get("dosages", []) if d}
-            only_other_doses = sorted(v for k, v in other_doses.items() if k not in ref_doses)
-            if only_other_doses and ref_doses:
-                summary = (
-                    f"{other.source_id} (rang {other.authority_rank}) liste "
-                    f"des dosages absents de {ref.source_id} (rang {ref.authority_rank}) : "
-                    f"{', '.join(only_other_doses[:5])}"
-                )
-                conflicts.append({
-                    "dci": dci.upper(),
-                    "field": "dosages",
-                    "higher_source": ref.source_id,
-                    "lower_source": other.source_id,
-                    "only_in_lower": only_other_doses,
-                    "summary": summary,
-                })
-                flagged.append((other.chunk_id, f"désaccord de dosages : {summary}"))
+    for conflict in selected:
+        conflicts.append(conflict.as_trace())
+        # La valeur retenue vient de la source d'autorité supérieure ; la
+        # source signalée porte l'alerte sur son propre passage.
+        target = next((other for other in registry
+                       if other.source_id == conflict.source_b and _dci_of(other) == conflict.dci), None)
+        if target is not None:
+            flagged.append((target.chunk_id, conflict.display()))
     return conflicts, flagged
 
 
@@ -274,7 +282,7 @@ def apply_rules(evidence: list[Evidence], analysis) -> RuleReport:
             add_flag(e.chunk_id, "RCP d'une forme topique : ne pas transposer à la forme orale")
 
     # 5. Désaccords entre registres sur une même DCI (ex. MIPH vs export DZ / Pharm'Net).
-    conflicts, conflict_flags = _detect_registry_conflicts(kept)
+    conflicts, conflict_flags = _detect_registry_conflicts(kept, analysis)
     for cid, reason in conflict_flags:
         add_flag(cid, reason)
 
