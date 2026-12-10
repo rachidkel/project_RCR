@@ -155,7 +155,7 @@ def aggregate_all(rows):
 
 def render_markdown(pipeline, llm_only, heldout_pipeline=None, heldout_llm_only=None,
                     error_analysis=None,
-                    title="# Évaluation des réponses — Semaine 4 (W5)"):
+                    title="# Évaluation des réponses — Semaine 5 (W5)"):
     """Construit le rapport Markdown d'évaluation (pipeline vs LLM seul)."""
 
     def section(res, label):
@@ -240,5 +240,5 @@ def render_markdown(pipeline, llm_only, heldout_pipeline=None, heldout_llm_only=
     lines.append(".venv\\Scripts\\python.exe scripts\\26_eval_answers.py --offline")
     lines.append("```")
     lines.append("")
-    lines.append("Fichier généré : `data/processed/week_4/eval_week4.md`.")
+    lines.append("Fichier généré : `data/processed/week_5/eval_week5.md`.")
     return "\n".join(lines) + "\n"

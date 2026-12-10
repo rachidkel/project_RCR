@@ -5,7 +5,7 @@ Usage :
     python scripts/26_eval_answers.py --online     # une seule fois pour remplir le cache
 
 Produit :
-    data/processed/week_4/eval_week4.md
+    data/processed/week_5/eval_week5.md
 
 Le jeu tenu à l'écart (H01–H10) est évalué dans un tableau séparé et n'est
 jamais utilisé pour régler les prompts ni les règles.
@@ -27,7 +27,7 @@ from pharmeazor.llm import LLMClient  # noqa: E402
 
 TEST_SET = PROCESSED / "week_2" / "test_questions.json"
 HELDOUT = PROCESSED / "week_3" / "heldout_questions.json"
-OUT = PROCESSED / "week_4" / "eval_week4.md"
+OUT = PROCESSED / "week_5" / "eval_week5.md"
 
 
 def load_json(path):
@@ -86,6 +86,7 @@ def main():
                                              retriever=retriever, llm=llm, method=method)
 
     report = render_markdown(pipeline, llm_only,
+                             title="# Évaluation des réponses — Semaine 5 (W5)",                      
                              heldout_pipeline=heldout_pipeline,
                              heldout_llm_only=heldout_llm_only,
                              error_analysis=ERROR_ANALYSIS)
