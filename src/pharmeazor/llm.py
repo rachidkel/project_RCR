@@ -62,6 +62,7 @@ class LLMResult:
     tokens_in: int
     tokens_out: int
     truncated: bool = False  # réponse coupée par max_tokens
+    tool_calls: list[dict] | None = None
 
 
 def estimate_tokens(messages) -> int:
@@ -75,18 +76,30 @@ def cache_key(model, messages, params) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
+
 def _http_transport(payload, api_key, timeout):
     """Envoie la requête à Groq ; renvoie (statut, en-têtes, corps JSON ou None)."""
     import requests
 
-    r = requests.post(GROQ_API_URL, json=payload, timeout=timeout,
-                      headers={"Authorization": f"Bearer {api_key}",
-                               "Content-Type": "application/json"})
+    r = requests.post(
+        GROQ_API_URL,
+        json=payload,
+        timeout=timeout,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "Pharmeazor/1.0",
+            "Accept": "application/json",
+        },
+    )
+
     try:
         body = r.json()
     except ValueError:
         body = None
+
     return r.status_code, dict(r.headers), body
+
 
 
 class LLMClient:
@@ -129,7 +142,8 @@ class LLMClient:
     # ------------------------------------------------------------- appel
     def complete(self, messages, *, purpose: str, max_tokens: int = DEFAULT_MAX_TOKENS,
                  temperature: float = 0.0, json_mode: bool = False,
-                 reasoning_effort: str | None = None) -> LLMResult:
+                 reasoning_effort: str | None = None,
+                 tools: list[dict] | None = None) -> LLMResult:
         """Renvoie la réponse du modèle, depuis le cache si elle y est déjà.
 
         reasoning_effort ("low" | "medium" | "high") : raisonnement caché de gpt-oss, qui compte
@@ -137,12 +151,16 @@ class LLMClient:
         params = {"max_tokens": max_tokens, "temperature": temperature, "json_mode": json_mode}
         if reasoning_effort:
             params["reasoning_effort"] = reasoning_effort
+        if tools:
+            # Les schémas font partie de la clé : une réponse sans outils ne peut
+            # jamais être réutilisée pour une requête qui autorise des tool_calls.
+            params["tools"] = tools
         key = cache_key(self.model, messages, params)
         hit = self._load_cache().get(key)
         if hit is not None:
             self.session["cached"] += 1
             return LLMResult(hit["text"], True, hit["tokens_in"], hit["tokens_out"],
-                             hit.get("truncated", False))
+                             hit.get("truncated", False), hit.get("tool_calls") or [])
         if self.offline:
             raise CacheMiss(f"Réponse absente du cache (purpose={purpose}). "
                             "Relancer sans --offline avec une clé GROQ_API_KEY.")
@@ -160,15 +178,21 @@ class LLMClient:
             payload["response_format"] = {"type": "json_object"}
         if reasoning_effort:
             payload["reasoning_effort"] = reasoning_effort
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
 
         body = self._post(payload)
         choice = body["choices"][0]
+        message = choice.get("message") or {}
+        tool_calls = message.get("tool_calls") or []
         usage = body.get("usage") or {}
         entry = {
             "key": key, "model": self.model, "purpose": purpose,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "params": params, "messages": messages,
-            "text": choice["message"].get("content") or "",
+            "text": message.get("content") or "",
+            "tool_calls": tool_calls,
             "truncated": choice.get("finish_reason") == "length",
             "tokens_in": int(usage.get("prompt_tokens", estimated)),
             "tokens_out": int(usage.get("completion_tokens", 0)),
@@ -178,7 +202,7 @@ class LLMClient:
         self.session["tokens_in"] += entry["tokens_in"]
         self.session["tokens_out"] += entry["tokens_out"]
         return LLMResult(entry["text"], False, entry["tokens_in"], entry["tokens_out"],
-                         entry["truncated"])
+                         entry["truncated"], tool_calls)
 
     def _post(self, payload) -> dict:
         last = None

@@ -365,7 +365,8 @@ def _call(llm: LLMClient, messages) -> str:
 
 
 def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = None,
-           components: dict | None = None, method: str = "hybrid") -> Answer:
+           components: dict | None = None, method: str = "hybrid",
+           use_tools: bool = False) -> Answer:
     """Répond à une question de pharmacien, au format imposé, ou refuse."""
     from .query import analyze_query
 
@@ -432,9 +433,224 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
                       (notes + [c["display"] for c in conflicts if c.get("display")])
                       or ["Aucun passage pertinent trouvé."], trace=trace)
 
-    # 4. Modèle de langage (avec cache).
+    # 4. Modèle de langage (avec cache), avec appels d'outils facultatifs (W4).
     llm = llm or LLMClient()
-    data = parse_json(_call(llm, build_messages(question, passages, prompt_notes)))
+    messages = build_messages(question, passages, prompt_notes)
+    if use_tools:
+        from .tools import TOOLS, run_tool
+
+        if graph is None:
+            from .enrich import load_default_graph
+            graph = load_default_graph()
+
+        trace["route"] = "tools"
+        trace["tools"] = []
+
+        history = []
+
+        # Construire un prompt spécifique à l'utilisation des outils.
+        tool_system = SYSTEM.split(
+            "Réponds avec un objet JSON et rien d'autre :"
+        )[0].strip()
+
+        tool_system += """
+Tu es en mode utilisation des outils.
+Tu peux appeler uniquement les fonctions déclarées.
+N'essaie pas de produire une réponse JSON.
+N'appelle jamais une fonction nommée json ou JSON.
+Utilise les outils uniquement lorsqu'ils sont utiles.
+"""
+
+        records = {
+            r.get("chunk_id"): r
+            for r in (getattr(retriever, "records", []) or [])
+            if r.get("chunk_id")
+        }
+
+        ids = [
+            f"[{i}] = {ev.chunk_id}"
+            for i, ev in enumerate(passages, 1)
+        ]
+
+        id_hint = (
+            "Identifiants exacts des passages utilisables par "
+            "check_numbers : " + "; ".join(ids)
+        )
+        def compact_passages():
+            return "\n\n".join(
+                f"[{i}] {ev.text[:400]}"
+                for i, ev in enumerate(passages[:5], 1)
+            )        
+
+        tool_messages = [
+            {"role": "system", "content": tool_system},
+            {
+                "role": "user",
+                "content": (
+                    f"Question : {question}\n\n"
+                    + compact_passages()
+                    + "\n\n" + id_hint
+                ),
+            },
+        ]
+
+        # Phase 1 : appels aux outils.
+        for round_index in range(3):
+            result = llm.complete(
+                tool_messages + history,
+                purpose="tools",
+                max_tokens=ANSWER_MAX_TOKENS,
+                reasoning_effort=REASONING_EFFORT,
+                tools=TOOLS,
+            )
+
+            calls = result.tool_calls or []
+
+            if not calls:
+                break
+
+            history.append({
+                "role": "assistant",
+                "content": result.text or "",
+                "tool_calls": calls,
+            })
+
+            for call in calls:
+                function = call.get("function") or {}
+                name = function.get("name", "")
+                raw_args = function.get("arguments", "{}")
+
+                try:
+                    args = (
+                        json.loads(raw_args)
+                        if isinstance(raw_args, str)
+                        else raw_args
+                    )
+
+                    tool_result = run_tool(
+                        name,
+                        args,
+                        {"retriever": retriever, "graph": graph},
+                    )
+
+                except Exception as exc:
+                    args = {}
+                    tool_result = {"error": str(exc)}
+
+                trace["tools"].append({
+                    "name": name,
+                    "args": args,
+                    "result": tool_result,
+                })
+
+                history.append({
+                    "role": "tool",
+                    "tool_call_id": call.get("id", ""),
+                    "content": json.dumps(
+                        tool_result,
+                        ensure_ascii=False,
+                    ),
+                })
+
+                # Ajouter les résultats utiles aux passages.
+                rows = (
+                    tool_result.get("results", [])
+                    if isinstance(tool_result, dict)
+                    else []
+                )
+
+                for row in rows:
+                    cid = row.get("passage_id")
+                    record = (
+                        records.get(cid)
+                        or getattr(retriever, "by_id", {}).get(cid, {})
+                    )
+
+                    if not cid or not row.get("text"):
+                        continue
+
+                    existing = next(
+                        (ev for ev in passages if ev.chunk_id == cid),
+                        None,
+                    )
+
+                    if existing is not None:
+                        passages.remove(existing)
+                        promoted = existing
+                    else:
+                        scope = row.get("scope", "direct")
+                        why_scope = (
+                            "related_class"
+                            if scope == "neighbouring_class"
+                            else scope
+                        )
+
+                        promoted = Evidence(
+                            cid,
+                            record.get(
+                                "source_id",
+                                "S_ANSM_THESAURUS",
+                            ),
+                            int(record.get("authority_rank", 3) or 3),
+                            row["text"],
+                            dict(
+                                record.get("metadata")
+                                or {"niveau": row.get("level")}
+                            ),
+                            record.get(
+                                "source_name",
+                                row.get("source", "ANSM THESAURUS"),
+                            ),
+                            [f"graph:{why_scope}"],
+                        )
+
+                    passages.insert(0, promoted)
+
+            # Actualiser les identifiants après les nouveaux résultats.
+            updated_ids = [
+                f"[{i}] = {ev.chunk_id}"
+                for i, ev in enumerate(passages, 1)
+            ]
+
+
+            tool_messages = [
+                {"role": "system", "content": tool_system},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Question : {question}\n\n"
+                        + compact_passages()
+                        + "\n\nIdentifiants exacts : "
+                        + "; ".join(updated_ids)
+                    ),
+                },
+            ]
+
+        # Phase 2 : produire la réponse finale au format JSON,
+        # sans autoriser de nouveaux appels d'outils.
+        final_messages = build_messages(
+            question,
+            passages[:5],
+            prompt_notes,
+        )
+
+        final_result = llm.complete(
+            final_messages,
+            purpose="answer",
+            max_tokens=ANSWER_MAX_TOKENS,
+            reasoning_effort=REASONING_EFFORT,
+            json_mode=True,
+        )
+
+        final_text = final_result.text or ""
+
+        trace["passages"] = [
+            ev.chunk_id for ev in passages
+        ]
+
+        data = parse_json(final_text)
+    else:
+        data = parse_json(_call(llm, messages))
     if data is None:
         return Answer(question, "cannot_conclude", CANNOT_CONCLUDE, "", [], "faible",
                       ["Réponse du modèle illisible : aucune information affichée."],
@@ -479,9 +695,52 @@ def answer(question: str, retriever=None, graph=None, llm: LLMClient | None = No
 
     # 6. Contrôle des chiffres (W4) : un chiffre absent des passages cités est bloqué.
     cited_texts = [passages[n - 1].text for n in valid]
-    check = comps["numbers"](short + "\n" + explanation, cited_texts)
-    blocked = [str(getattr(b, "raw", b)) for b in check.get("blocked", [])]
-    short, explanation = mask_numbers(short, blocked), mask_numbers(explanation, blocked)
+    answer_text = short + "\n" + explanation
+
+    if use_tools:
+        passage_ids = [passages[n - 1].chunk_id for n in valid]
+
+        number_result = run_tool(
+            "check_numbers",
+            {
+                "text": answer_text,
+                "passage_ids": passage_ids,
+            },
+            {"retriever": retriever, "graph": graph},
+        )
+
+        # Si certains passages sont introuvables,
+        # refaire le contrôle avec les textes déjà disponibles.
+        missing = number_result.get("missing_passages", [])
+
+        if missing:
+            check = comps["numbers"](answer_text, cited_texts)
+            number_result["fallback_check"] = check
+            number_result["fallback_reason"] = (
+                "Contrôle local utilisé car certains passages "
+                "n'ont pas été retrouvés."
+            )
+        else:
+            check = number_result
+
+        trace["tools"].append({
+            "name": "check_numbers",
+            "args": {
+                "text": answer_text,
+                "passage_ids": passage_ids,
+            },
+            "result": number_result,
+        })
+    else:
+        check = comps["numbers"](answer_text, cited_texts)
+
+    blocked = [
+        str(getattr(b, "raw", b))
+        for b in check.get("blocked", [])
+    ]
+
+    short = mask_numbers(short, blocked)
+    explanation = mask_numbers(explanation, blocked)
     if blocked:
         flags.append(f"{len(blocked)} chiffre(s) absent(s) des passages cités, bloqué(s)")
 
