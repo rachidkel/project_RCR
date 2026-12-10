@@ -24,7 +24,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from .llm import LLMClient, LLMError
+from .llm import CacheMiss, LLMClient, LLMError
 from .textnorm import norm
 
 TOP_K = 12                # passages demandés à la recherche (6 au plus envoyés au modèle)
@@ -358,7 +358,9 @@ def _call(llm: LLMClient, messages) -> str:
         return llm.complete(messages, purpose="answer", json_mode=True,
                             max_tokens=ANSWER_MAX_TOKENS, reasoning_effort=REASONING_EFFORT).text
     except LLMError as err:
-        if "400" not in str(err):
+        # Hors ligne, la variante JSON peut manquer alors que le repli sans JSON
+        # est en cache (l'appel en ligne avait reçu un 400) : on relit le repli.
+        if not isinstance(err, CacheMiss) and "400" not in str(err):
             raise
         return llm.complete(messages, purpose="answer", max_tokens=ANSWER_MAX_TOKENS,
                             reasoning_effort=REASONING_EFFORT).text
