@@ -81,6 +81,8 @@ Sous Windows :
 
 Par défaut, l'interrupteur **Hors ligne (cache seulement)** est activé et les 4 questions de démonstration (Q3, ordonnance à 4 médicaments, dosage du paracétamol, refus hors périmètre) sont pré-remplies dans la barre latérale.
 
+L'interface affiche les citations par phrase (y compris les groupes `[1, 5]` ou `[1-3]`, chacun cliquable vers sa source), le graphe des relations (entrées directes, de classe, classes voisines et absences), le niveau maximal réellement retenu (séparé du niveau des classes voisines, qui reste une preuve indirecte), le détail des passages et la vérification phrase par phrase (étayée, retirée ou non tranchée). En mode hors ligne, gardez la méthode `bm25`, celle qui a rempli le cache : `hybrid` peut manquer le cache des questions à un seul médicament.
+
 ## Reproduire (semaine 5)
 
 Hors ligne, sans clé, après construction de l'index BM25. Les égalités de score BM25 sont départagées par `chunk_id`, pour que le prompt (et donc le cache) soit le même sur Ubuntu et Windows.
