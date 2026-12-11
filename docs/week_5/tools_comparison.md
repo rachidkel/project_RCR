@@ -4,8 +4,8 @@ Mode : online
 
 | Question | Mode | Statut | Niveau extrait | Passages cités | Outils appelés | Appels API |
 |---|---|---|---|---|---|---:|
-| Q3 | chaine | answered | Association déconseillée | thesaurus:fluoxetine:245:10, thesaurus:tramadol:580:4 | — | 0 |
-| Q3 | tools | answered | Association déconseillée | thesaurus:fluoxetine:245:10, thesaurus:tramadol:580:4 | check_numbers | 0 |
+| FT01 | chaine | answered | Association déconseillée | thesaurus:fluoxetine:245:10, thesaurus:tramadol:580:4 | — | 0 |
+| FT01 | tools | answered | Association déconseillée | thesaurus:fluoxetine:245:10, thesaurus:tramadol:580:4 | check_numbers | 0 |
 | D01 | chaine | answered | non extrait | anpp:a2e62f18-ecc3-42e7-98fc-eba3c75b7a36:1.1, nomenclature:paracetamol, nomenclature_dz:paracetamol | — | 0 |
 | D01 | tools | answered | non extrait | anpp:a2e62f18-ecc3-42e7-98fc-eba3c75b7a36:1.1, nomenclature:paracetamol, nomenclature_dz:paracetamol | check_numbers | 0 |
 | O01 | chaine | refused | non extrait | aucune | — | 0 |
@@ -27,8 +27,8 @@ Mode : online
 
 ## Résumé des réponses
 
-- **Q3 / chaine** : L'association fluoxétine + tramadol est déconseillée [4]. Niveau retenu (le plus grave dans les sources citées) : Association déconseillée.
-- **Q3 / tools** : L'association fluoxétine + tramadol est déconseillée [4]. Niveau retenu (le plus grave dans les sources citées) : Association déconseillée.
+- **FT01 / chaine** : L'association fluoxétine + tramadol est déconseillée [4]. Niveau retenu (le plus grave dans les sources citées) : Association déconseillée.
+- **FT01 / tools** : L'association fluoxétine + tramadol est déconseillée [4]. Niveau retenu (le plus grave dans les sources citées) : Association déconseillée.
 - **D01 / chaine** : Le paracétamol est disponible sous de nombreux dosages, par exemple [chiffre bloqué], 100 MG, 100 MG/5 ML, 10 MG/ML, 120 MG/5 ML (2,4 G/100 ML), 150 MG, 170 MG, 1 G, 200 MG, 300 MG, 500 MG, etc [4, 5]. Un produit commercialisé, PANADOL® 1 g, indique un dosage de 1 G [3].
 - **D01 / tools** : Le paracétamol est disponible sous de nombreux dosages, par exemple 1 g (PANADOL® 1g) et des formes liquides comme 10 mg/mL, 100 mg/5 mL, 120 mg/5 mL, 200 mg, 300 mg, 500 mg, etc [3, 4, 5].
 - **O01 / chaine** : Je ne peux pas répondre à cette question : le système aide à retrouver et à vérifier l'information sur les médicaments, il ne prescrit pas, ne choisit pas de traitement et ne pose pas de diagnostic. Consultez un médecin ou un pharmacien.

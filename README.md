@@ -81,6 +81,25 @@ Sous Windows :
 
 Par défaut, l'interrupteur **Hors ligne (cache seulement)** est activé et les 4 questions de démonstration (Q3, ordonnance à 4 médicaments, dosage du paracétamol, refus hors périmètre) sont pré-remplies dans la barre latérale.
 
+## Reproduire (semaine 5)
+
+Hors ligne, sans clé, après construction de l'index BM25. Les égalités de score BM25 sont départagées par `chunk_id`, pour que le prompt (et donc le cache) soit le même sur Ubuntu et Windows.
+
+```bash
+python scripts/05_clean_thesaurus.py
+python scripts/08_build_index.py --bm25-only
+python -m pytest tests -q
+python scripts/14_eval_week3.py --bm25-only
+python scripts/26_eval_answers.py --offline            # 0 cache_miss, sinon code de sortie 1
+python scripts/28_verify_answers.py --offline
+python scripts/24_find_conflicts.py && python scripts/29_conflict_demo.py
+python scripts/25_check_versions.py
+python scripts/30_week5_demo.py
+streamlit run app/streamlit_app.py
+```
+
+`scripts/25_check_versions.py` compare chaque document brut à `config/manifest.json` (SHA-256, édition, date, URL). Un fichier RCP modifié est signalé ; une réponse qui le cite reçoit un drapeau, sans changer le prompt.
+
 ## Git workflow
  
 - Never commit directly to `main`.

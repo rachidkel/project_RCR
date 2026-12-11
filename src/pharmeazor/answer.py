@@ -686,6 +686,16 @@ Utilise les outils uniquement lorsqu'ils sont utiles.
     # et leurs dates (W3) ; il n'entre pas dans le prompt (gel du mercredi).
     limits += [c["display"] for c in conflicts
                if c.get("display") and c["display"] not in limits]
+    # Un document cité dont le fichier a changé depuis la collecte est signalé
+    # après l'appel : le prompt, et donc le cache, ne change pas.
+    from .versions import notes_for_passages
+    version_notes = notes_for_passages(passages)
+    for note in version_notes:
+        if note not in limits:
+            limits.append(note)
+        flags.append(note)
+    if version_notes:
+        trace["versions"] = version_notes
     if not data.get("peut_conclure", True) or not citations:
         return Answer(question, "cannot_conclude", CANNOT_CONCLUDE,
                       " ".join(_with_refs(s) for s in sentences if s["part"] == "explication"),
@@ -783,7 +793,7 @@ Utilise les outils uniquement lorsqu'ils sont utiles.
     if confidence not in ("élevée", "moyenne", "faible"):
         confidence = "moyenne"
     cited = [passages[n - 1] for n in valid]
-    if blocked or verification.get("removed") or \
+    if blocked or verification.get("removed") or version_notes or \
             all(any("related_class" in w for w in ev.why) for ev in cited):
         confidence = "faible"
     elif confidence == "élevée" and any(ev.authority_rank >= 4 for ev in cited):

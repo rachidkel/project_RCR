@@ -27,6 +27,11 @@ MEDICAL_ADVICE_PATTERNS = [
 ]
 
 
+def _break_score_ties(hits):
+    """Même score : l'ordre suit le chunk_id, pas la machine (numpy, processeur)."""
+    return sorted(hits, key=lambda hit: (-round(float(hit[1]), 6), hit[0]))
+
+
 class Retriever:
     def __init__(self, corpus_path=CORPUS_PATH, index_dir=INDEX_DIR, load_dense=True):
         self.records = load_corpus(corpus_path)
@@ -51,16 +56,22 @@ class Retriever:
         for score, idx in zip(scores[0], indices[0]):
             if 0 <= idx < len(self.faiss_ids):
                 hits.append((self.faiss_ids[idx], float(score)))
-        return hits
+        return _break_score_ties(hits)
 
     def search_bm25(self, query, k=10):
         tokens = bm25s.tokenize([norm(query)], stopwords="french", show_progress=False)
-        results, scores = self.bm25.retrieve(tokens, k=k, show_progress=False)
+        # Quelques candidats de plus, puis départage des égalités de score par chunk_id :
+        # l'ordre des ex aequo ne dépend plus de la machine (numpy, processeur).
+        n = len(self.bm25_ids)
+        extra = min(k + 20, n) if n else k
+        if extra < 1:
+            return []
+        results, scores = self.bm25.retrieve(tokens, k=extra, show_progress=False)
         hits = []
         for score, idx in zip(scores[0], results[0]):
-            if 0 <= idx < len(self.bm25_ids):
+            if 0 <= idx < n:
                 hits.append((self.bm25_ids[int(idx)], float(score)))
-        return hits
+        return _break_score_ties(hits)[:k]
 
     def search_exact(self, query, k=10):
         """Lookup exact dans le Thésaurus (substance/classe ↔ substance/classe)."""
@@ -74,7 +85,7 @@ class Retriever:
         for ranked in (self.search_dense(query, pool), self.search_bm25(query, pool)):
             for rank, (chunk_id, _) in enumerate(ranked):
                 fused[chunk_id] = fused.get(chunk_id, 0.0) + 1.0 / (rrf_k + rank + 1)
-        return sorted(fused.items(), key=lambda item: -item[1])[:k]
+        return sorted(fused.items(), key=lambda item: (-item[1], item[0]))[:k]
 
     def search(self, query, k=10, method="hybrid", normalize=False, expand=False,
                graph=None, return_trace=False):
@@ -169,7 +180,7 @@ class Retriever:
             for ranked in (self.search_dense(text, pool, vector=vector), self.search_bm25(text, pool)):
                 for rank, (cid, _) in enumerate(ranked):
                     fused[cid] = fused.get(cid, 0.0) + 1.0 / (60 + rank + 1)
-            return sorted(fused.items(), key=lambda item: -item[1])
+            return sorted(fused.items(), key=lambda item: (-item[1], item[0]))
         raise ValueError(f"Méthode inconnue : {method}")
 
     def _graph_expander(self, graph):
