@@ -28,18 +28,18 @@ Tous les identifiants gold (40) existent dans le corpus, et toutes les questions
 
 | Méthode | Mode | MRR@100 | Hit@10 | Recall@10 | nDCG@10 | Latence médiane (ms) | Latence p95 (ms) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bm25 | raw | 0.100 | 0.211 | 0.145 | 0.086 | 0.4 | 0.6 |
-| bm25 | normalized | 0.521 | 0.789 | 0.763 | 0.576 | 5.0 | 9.0 |
-| bm25 | graph | 0.305 | 0.474 | 0.421 | 0.309 | 1.0 | 1.7 |
-| bm25 | normalized+graph | 0.630 | 0.895 | 0.868 | 0.672 | 8.0 | 11.9 |
-| dense | raw | 0.165 | 0.316 | 0.263 | 0.161 | 15.6 | 18.9 |
-| dense | normalized | 0.576 | 0.737 | 0.737 | 0.614 | 24.6 | 32.0 |
-| dense | graph | 0.384 | 0.632 | 0.579 | 0.408 | 15.7 | 19.5 |
-| dense | normalized+graph | 0.670 | 0.895 | 0.855 | 0.701 | 21.0 | 30.1 |
-| hybrid | raw | 0.242 | 0.316 | 0.316 | 0.255 | 20.5 | 22.6 |
-| hybrid | normalized | 0.571 | 0.789 | 0.763 | 0.614 | 24.4 | 31.3 |
-| hybrid | graph | 0.464 | 0.632 | 0.579 | 0.476 | 18.0 | 22.4 |
-| hybrid | normalized+graph | 0.679 | 0.895 | 0.868 | 0.704 | 24.5 | 32.1 |
+| bm25 | raw | 0.100 | 0.211 | 0.145 | 0.086 | 1.2 | 1.6 |
+| bm25 | normalized | 0.518 | 0.789 | 0.763 | 0.574 | 12.8 | 29.5 |
+| bm25 | graph | 0.305 | 0.474 | 0.421 | 0.309 | 1.6 | 2.4 |
+| bm25 | normalized+graph | 0.628 | 0.895 | 0.868 | 0.671 | 11.9 | 15.8 |
+| dense | raw | 0.165 | 0.316 | 0.263 | 0.161 | 59.8 | 201.9 |
+| dense | normalized | 0.576 | 0.737 | 0.737 | 0.614 | 63.2 | 124.8 |
+| dense | graph | 0.384 | 0.632 | 0.579 | 0.408 | 50.3 | 66.1 |
+| dense | normalized+graph | 0.670 | 0.895 | 0.855 | 0.700 | 70.7 | 177.4 |
+| hybrid | raw | 0.242 | 0.316 | 0.316 | 0.253 | 53.7 | 107.7 |
+| hybrid | normalized | 0.571 | 0.789 | 0.763 | 0.614 | 65.6 | 150.2 |
+| hybrid | graph | 0.461 | 0.632 | 0.579 | 0.473 | 55.1 | 125.1 |
+| hybrid | normalized+graph | 0.679 | 0.895 | 0.868 | 0.704 | 63.3 | 114.9 |
 
 ## Analyse des requêtes (L2)
 
@@ -66,8 +66,8 @@ Entity F1 compare les DCI prédites (et les classes seules quand la question ne 
 | Q9 | positive | 0.000 | 0.500 | 0.000 | 0.500 |
 | Q10 | positive | 0.042 | 0.032 | 0.042 | 0.032 |
 | Q11 | positive | 0.033 | 1.000 | 0.033 | 1.000 |
-| Q12 | positive | 0.067 | 0.111 | 0.250 | 0.250 |
-| Q13 | positive | 0.000 | 0.200 | 0.000 | 0.200 |
+| Q12 | positive | 0.062 | 0.100 | 0.250 | 0.250 |
+| Q13 | positive | 0.000 | 0.167 | 0.000 | 0.167 |
 | Q14 | positive | 0.143 | 1.000 | 0.143 | 1.000 |
 | Q15 | positive | 0.111 | 1.000 | 0.111 | 1.000 |
 | Q16 | positive | 0.000 | 0.015 | 0.500 | 0.500 |
@@ -87,7 +87,7 @@ Entity F1 compare les DCI prédites (et les classes seules quand la question ne 
 | Q7 | positive | 0.200 | 1.000 | 0.200 | 1.000 |
 | Q8 | positive | 0.000 | 1.000 | 1.000 | 1.000 |
 | Q9 | positive | 0.083 | 0.500 | 0.083 | 0.500 |
-| Q10 | positive | 0.016 | 0.017 | 0.000 | 0.017 |
+| Q10 | positive | 0.016 | 0.018 | 0.000 | 0.018 |
 | Q11 | positive | 0.200 | 0.500 | 0.200 | 0.500 |
 | Q12 | positive | 0.000 | 0.067 | 0.125 | 0.500 |
 | Q13 | positive | 0.071 | 1.000 | 0.071 | 1.000 |
@@ -103,7 +103,7 @@ Entity F1 compare les DCI prédites (et les classes seules quand la question ne 
 
 | Question | Type | raw | normalized | graph | normalized+graph |
 |---|---|---:|---:|---:|---:|
-| Q1 | positive | 0.019 | 0.333 | 0.038 | 0.333 |
+| Q1 | positive | 0.018 | 0.333 | 0.037 | 0.333 |
 | Q2 | positive | 0.000 | 0.500 | 1.000 | 1.000 |
 | Q3 | positive | 0.037 | 0.029 | 1.000 | 1.000 |
 | Q6 | positive | 0.017 | 0.333 | 0.020 | 0.333 |
@@ -112,7 +112,7 @@ Entity F1 compare les DCI prédites (et les classes seules quand la question ne 
 | Q9 | positive | 0.024 | 0.500 | 0.034 | 0.500 |
 | Q10 | positive | 0.042 | 0.029 | 0.024 | 0.029 |
 | Q11 | positive | 1.000 | 1.000 | 1.000 | 1.000 |
-| Q12 | positive | 0.032 | 0.111 | 0.250 | 0.167 |
+| Q12 | positive | 0.030 | 0.100 | 0.200 | 0.167 |
 | Q13 | positive | 0.037 | 1.000 | 0.037 | 1.000 |
 | Q14 | positive | 0.333 | 1.000 | 0.333 | 1.000 |
 | Q15 | positive | 1.000 | 1.000 | 1.000 | 1.000 |
@@ -153,7 +153,7 @@ Poids de L4 inchangés depuis la création du jeu (empreinte de `enrich.py` : `9
 | dense | normalized | 0.796 | 1.000 |
 | dense | graph | 0.737 | 1.000 |
 | dense | normalized+graph | 0.933 | 1.000 |
-| hybrid | raw | 0.230 | 0.500 |
+| hybrid | raw | 0.231 | 0.600 |
 | hybrid | normalized | 0.850 | 1.000 |
 | hybrid | graph | 0.739 | 1.000 |
 | hybrid | normalized+graph | 0.933 | 1.000 |
@@ -200,7 +200,7 @@ Poids de L4 inchangés depuis la création du jeu (empreinte de `enrich.py` : `9
 | H06 | cross | Peut-on associer le tramadol et la fluoxétine ? | 0.031 | 1.000 | 1.000 | 1.000 |
 | H07 | cross | Peut-on associer le diclofénac et le losartan ? | 0.000 | 0.167 | 1.000 | 1.000 |
 | H08 | cross | Le méthotrexate peut-il être pris avec du kétoprofène ? | 0.067 | 1.000 | 1.000 | 1.000 |
-| H09 | cross | Peut-on donner des sels de potassium à un patient sous amiloride ? | 0.091 | 1.000 | 1.000 | 1.000 |
+| H09 | cross | Peut-on donner des sels de potassium à un patient sous amiloride ? | 0.100 | 1.000 | 1.000 | 1.000 |
 | H10 | cross | Quelle précaution pour l'association nébivolol et amiodarone ? | 0.167 | 1.000 | 0.500 | 1.000 |
 
 ### Questions qui se dégradent (MRR enrichi < brut)
@@ -213,8 +213,8 @@ Les deux chiffres publiés en semaine 3 ne mesuraient pas la même chose : 0,820
 
 | Méthode | Jeu de questions | n | normalized | normalized+graph |
 |---|---|---:|---:|---:|
-| bm25 | 40 questions de réglage L4 (section 5) | 40 | 0.673 | 0.774 |
-| bm25 | questions L5, Q1–Q22 (section 6) | 19 | 0.521 | 0.630 |
+| bm25 | 40 questions de réglage L4 (section 5) | 40 | 0.671 | 0.773 |
+| bm25 | questions L5, Q1–Q22 (section 6) | 19 | 0.518 | 0.628 |
 | bm25 | 10 questions tenues à l'écart | 10 | 0.850 | 0.933 |
 | dense | 40 questions de réglage L4 (section 5) | 40 | 0.693 | 0.785 |
 | dense | questions L5, Q1–Q22 (section 6) | 19 | 0.576 | 0.670 |
