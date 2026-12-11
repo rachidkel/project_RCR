@@ -4,8 +4,8 @@ Même configuration que scripts/26_eval_answers.py (BM25, sans modèle d'embeddi
 et les verdicts du juge sont relus depuis le même cache.
 
 Usage :
-    python scripts/28_verify_answers.py            # hors ligne (défaut) : aucun appel
-    python scripts/28_verify_answers.py --online   # complète le cache si besoin
+    python scripts/28_verify_answers.py --offline   # hors ligne (défaut) : aucun appel
+    python scripts/28_verify_answers.py --online    # complète le cache si besoin
 
 Sorties :
     docs/week_5/verification_heldout.md
@@ -35,7 +35,9 @@ MD_OUT = ROOT / "docs" / "week_5" / "verification_heldout.md"
 
 def main():
     parser = argparse.ArgumentParser(description="Vérification phrase par phrase (H01–H10).")
-    parser.add_argument("--online", action="store_true", help="autoriser les appels manquants")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--online", action="store_true", help="autoriser les appels manquants")
+    mode.add_argument("--offline", action="store_true", help="n'utiliser que le cache (défaut)")
     args = parser.parse_args()
 
     from pharmeazor.retrieval import Retriever

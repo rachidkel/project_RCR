@@ -99,6 +99,16 @@ def main():
           pipeline["llm_calls"]["api_calls_total"],
           "| modèle seul :", llm_only["llm_calls"]["api_calls_total"])
 
+    misses = [
+        row for result in (pipeline, llm_only, heldout_pipeline, heldout_llm_only)
+        for row in result["rows"] if row.get("status") == "cache_miss"
+    ]
+    if misses:
+        ids = ", ".join(sorted({row["id"] for row in misses}))
+        print(f"cache_miss : {len(misses)} ligne(s) ({ids}). "
+              "Le rejeu hors ligne n'est pas reproductible.", file=sys.stderr)
+        sys.exit(1)
+
 
 if __name__ == "__main__":
     main()

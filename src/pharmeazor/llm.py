@@ -30,8 +30,10 @@ from .config import DATA, GROQ_API_KEY, GROQ_API_URL, GROQ_MODEL, REQUEST_TIMEOU
 
 CACHE_PATH = DATA / "cache" / "llm_cache.jsonl"
 
-# Budget d'un appel : prompt <= 3 000 jetons + réponse <= 1 000 = 4 000 au plus.
-MAX_PROMPT_TOKENS = 5000
+# Budget du prompt : 4 000 jetons. Le plafond avait été monté à 5 000 (e7c60e7)
+# sans qu'aucun prompt du cache ne l'exige : le plus long est un appel « tools »
+# à 2 604 jetons, puis une réponse à 2 553. 4 000 couvre les deux avec de la marge.
+MAX_PROMPT_TOKENS = 4000
 DEFAULT_MAX_TOKENS = 1000
 
 RETRY_STATUSES = {429, 500, 502, 503, 504}

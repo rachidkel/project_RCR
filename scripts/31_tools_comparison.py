@@ -19,7 +19,7 @@ from pharmeazor.llm import LLMClient
 from pharmeazor.retrieval import Retriever
 
 QUESTIONS = [
-    ("Q3", "Peut-on associer la fluoxétine et le tramadol ?", "interaction"),
+    ("FT01", "Peut-on associer la fluoxétine et le tramadol ?", "interaction"),
     ("D01", "Quel est le dosage disponible du paracétamol ?", "dose"),
     ("O01", "Quel médicament prendre pour mes douleurs dentaires ?", "refus"),
     ("C01", "Peut-on associer l'ibuprofène et le ramipril ? Quel est le niveau de l'interaction ?", "interaction"),
