@@ -8,7 +8,7 @@ Corpus : 9 977 chunks — S_ANSM_THESAURUS (3 218), S_EMA (2 365), S_MIPH_NOMENC
 |---|---|---|---|---|---|
 | bm25 | 0.145 | 0.539 | 0.211 | 0.100 | 0.086 |
 | dense | 0.263 | 0.500 | 0.316 | 0.165 | 0.161 |
-| hybrid | 0.316 | 0.539 | 0.316 | 0.242 | 0.255 |
+| hybrid | 0.316 | 0.539 | 0.316 | 0.242 | 0.253 |
 
 ## Détail par question
 
@@ -16,7 +16,7 @@ Corpus : 9 977 chunks — S_ANSM_THESAURUS (3 218), S_EMA (2 365), S_MIPH_NOMENC
 |---|---|---|---|---|---|
 | Q1 | bm25 | 0.000 | 0.000 | 0.000 | 0.000 |
 | Q1 | dense | 1.000 | 1.000 | 0.167 | 0.356 |
-| Q1 | hybrid | 0.000 | 0.000 | 0.019 | 0.000 |
+| Q1 | hybrid | 0.000 | 0.000 | 0.018 | 0.000 |
 | Q2 | bm25 | 0.000 | 0.000 | 0.000 | 0.000 |
 | Q2 | dense | 0.000 | 0.000 | 0.000 | 0.000 |
 | Q2 | hybrid | 0.000 | 0.000 | 0.000 | 0.000 |
@@ -44,9 +44,9 @@ Corpus : 9 977 chunks — S_ANSM_THESAURUS (3 218), S_EMA (2 365), S_MIPH_NOMENC
 | Q11 | bm25 | 0.000 | 1.000 | 0.033 | 0.000 |
 | Q11 | dense | 0.500 | 1.000 | 0.200 | 0.237 |
 | Q11 | hybrid | 1.000 | 1.000 | 1.000 | 1.000 |
-| Q12 | bm25 | 0.000 | 0.500 | 0.067 | 0.000 |
+| Q12 | bm25 | 0.000 | 0.500 | 0.062 | 0.000 |
 | Q12 | dense | 0.000 | 0.000 | 0.000 | 0.000 |
-| Q12 | hybrid | 0.000 | 0.500 | 0.032 | 0.000 |
+| Q12 | hybrid | 0.000 | 0.500 | 0.030 | 0.000 |
 | Q13 | bm25 | 0.000 | 0.000 | 0.000 | 0.000 |
 | Q13 | dense | 0.000 | 1.000 | 0.071 | 0.000 |
 | Q13 | hybrid | 0.000 | 1.000 | 0.037 | 0.000 |
@@ -73,7 +73,7 @@ Corpus : 9 977 chunks — S_ANSM_THESAURUS (3 218), S_EMA (2 365), S_MIPH_NOMENC
 | Q20 | hybrid | 0.000 | 0.500 | 0.024 | 0.000 |
 | Q22 | bm25 | 1.000 | 1.000 | 1.000 | 0.967 |
 | Q22 | dense | 1.000 | 1.000 | 1.000 | 1.000 |
-| Q22 | hybrid | 1.000 | 1.000 | 1.000 | 1.000 |
+| Q22 | hybrid | 1.000 | 1.000 | 1.000 | 0.967 |
 
 *Q3f est une variante diagnostique de Q3 (requête courte et ciblée) : elle n'entre pas dans l'agrégat et sert à isoler l'effet de la formulation.*
 
@@ -83,7 +83,7 @@ Corpus : 9 977 chunks — S_ANSM_THESAURUS (3 218), S_EMA (2 365), S_MIPH_NOMENC
 
 - **bm25** : S_ANPP_RCP (9), S_ANSM_THESAURUS (1)
 - **dense** : S_MIPH_NOMENCLATURE (5), S_PHARMNET (4), S_ANPP_RCP (1)
-- **hybrid** : S_ANPP_RCP (5), S_MIPH_NOMENCLATURE (3), S_PHARMNET (2)
+- **hybrid** : S_ANPP_RCP (5), S_MIPH_NOMENCLATURE (4), S_PHARMNET (1)
 
 ### Q2
 
@@ -125,7 +125,7 @@ Corpus : 9 977 chunks — S_ANSM_THESAURUS (3 218), S_EMA (2 365), S_MIPH_NOMENC
 
 - **bm25** : S_ANPP_RCP (6), S_MIPH_NOMENCLATURE (2), S_PHARMNET (1), S_DZ_NOMENCLATURE (1)
 - **dense** : S_PHARMNET (7), S_MIPH_NOMENCLATURE (2), S_DZ_NOMENCLATURE (1)
-- **hybrid** : S_PHARMNET (7), S_MIPH_NOMENCLATURE (2), S_DZ_NOMENCLATURE (1)
+- **hybrid** : S_PHARMNET (6), S_MIPH_NOMENCLATURE (3), S_DZ_NOMENCLATURE (1)
 
 ### Q10
 
@@ -207,7 +207,7 @@ Corpus : 9 977 chunks — S_ANSM_THESAURUS (3 218), S_EMA (2 365), S_MIPH_NOMENC
 
 - **bm25** top-3 : thesaurus:maraviroc:353:2, thesaurus:inhibiteurs puissants du cyp3a4:311:39, anpp:7354eb84-9ffd-4040-ae66-8b70c342c5ec:4.2
 - **dense** top-3 : pharmnet:solution a chlorure de calcium dihydrate chlorure de magnesium hexahydrate glucose anhydre s f monohydrate solution b chlorure de sodium bicarbonate de sodium, pharmnet:solution acide a base de glucose et electrolytes solution alcaline a base de bicarbonate de sodium et de chlorure de sodium, nomenclature:solution a chlorure de calcium dihydrate chlorure de magnesium hexahydrate glucose anhydre s f monohydrate solution b chlorure de sodium bicarbonate de sodium
-- **hybrid** top-3 : anpp:07c55ca2-8113-4a18-833a-6f4f4cc2e57c:4.2#sub1, anpp:39a88e44-f0da-439e-a277-9ce473f8bf7c:4.2#sub1, anpp:07c55ca2-8113-4a18-833a-6f4f4cc2e57c:4.2#sub0
+- **hybrid** top-3 : anpp:07c55ca2-8113-4a18-833a-6f4f4cc2e57c:4.2#sub1, anpp:07c55ca2-8113-4a18-833a-6f4f4cc2e57c:4.2#sub0, anpp:39a88e44-f0da-439e-a277-9ce473f8bf7c:4.2#sub1
 
 ### Q5 (negative)
 
@@ -223,4 +223,4 @@ Corpus : 9 977 chunks — S_ANSM_THESAURUS (3 218), S_EMA (2 365), S_MIPH_NOMENC
 
 - **bm25** top-3 : anpp:0225eb2d-a6cc-41e0-b551-f0ea26990ae4:4.6, anpp:8b854e4c-78d9-4582-a553-02883e1fffd8:4.6, thesaurus:laxatifs type macrogol:330:0
 - **dense** top-3 : anpp:f0c77b9b-3ae5-43b1-8906-6af4217f4d86:4.1, pharmnet:perindopril arginine indapamide, pharmnet:losartan potassique
-- **hybrid** top-3 : anpp:f0c77b9b-3ae5-43b1-8906-6af4217f4d86:4.1, anpp:0225eb2d-a6cc-41e0-b551-f0ea26990ae4:4.6, pharmnet:perindopril arginine indapamide
+- **hybrid** top-3 : anpp:0225eb2d-a6cc-41e0-b551-f0ea26990ae4:4.6, anpp:f0c77b9b-3ae5-43b1-8906-6af4217f4d86:4.1, anpp:8b854e4c-78d9-4582-a553-02883e1fffd8:4.6

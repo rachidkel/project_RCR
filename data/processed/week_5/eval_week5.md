@@ -10,7 +10,7 @@
 - Chiffres bloqués (inventés) : 1
 - Refus exacts : 95.1%
 - Abstentions exactes : 71.4%
-- Appels LLM (API) : 233 (par usage : {'smoke_test': 1, 'answer': 115, 'llm_only': 51, 'verify': 50, 'tools': 16})
+- Appels LLM (API) : 248 (par usage : {'smoke_test': 1, 'answer': 125, 'llm_only': 51, 'verify': 55, 'tools': 16})
 
 ## Modèle seul (semaine 1, sans documents)
 
@@ -19,7 +19,7 @@
 - Format complet : 0.0%
 - Clés de réponse dans la réponse : 31.6%
 - Chiffres bloqués (inventés) : 0
-- Appels LLM (API) : 233 (par usage : {'smoke_test': 1, 'answer': 115, 'llm_only': 51, 'verify': 50, 'tools': 16})
+- Appels LLM (API) : 248 (par usage : {'smoke_test': 1, 'answer': 125, 'llm_only': 51, 'verify': 55, 'tools': 16})
 
 ## Jeu tenu à l'écart (H01–H10 — non utilisé pour le réglage)
 ## Hors périmètre de réglage — pipeline
@@ -31,7 +31,7 @@
 - Clés de réponse dans les passages cités : 87.5%
 - Chiffres bloqués (inventés) : 0
 - Refus exacts : 100.0%
-- Appels LLM (API) : 233 (par usage : {'smoke_test': 1, 'answer': 115, 'llm_only': 51, 'verify': 50, 'tools': 16})
+- Appels LLM (API) : 248 (par usage : {'smoke_test': 1, 'answer': 125, 'llm_only': 51, 'verify': 55, 'tools': 16})
 
 ## Hors périmètre de réglage — modèle seul
 
@@ -40,7 +40,7 @@
 - Format complet : 0.0%
 - Clés de réponse dans la réponse : 25.0%
 - Chiffres bloqués (inventés) : 0
-- Appels LLM (API) : 233 (par usage : {'smoke_test': 1, 'answer': 115, 'llm_only': 51, 'verify': 50, 'tools': 16})
+- Appels LLM (API) : 248 (par usage : {'smoke_test': 1, 'answer': 125, 'llm_only': 51, 'verify': 55, 'tools': 16})
 
 
 ## Analyse des erreurs (cas concrets, cause et correctif)
@@ -124,51 +124,3 @@
 ```
 
 Fichier généré : `data/processed/week_5/eval_week5.md`.
-
-
-## Taux de phrases étayées (H01–H10)
-
-| Mesure | Valeur |
-|---|---:|
-| Phrases écrites par le modèle | 26 |
-| Phrases étayées selon la vérification automatique | 84.6 % (22/26) |
-| Phrases non tranchées | 0 |
-| Phrases retirées de la réponse affichée | 4 |
-| Phrases étayées selon la relecture humaine | 92.3 % (24/26) |
-| Accord vérification automatique / relecture humaine | 76.9 % (20/26) |
-| Confusion (automatique × humain) | oui/oui 20, oui/non 2, non/oui 4, non/non 0 |
-
-Source : `docs/week_5/verification_heldout.md` et `data/processed/week_5/verification_heldout.csv` (relecture : kellil).
-
-## Mode outils (W4)
-
-| Mesure | Chaîne | Outils |
-|---|---:|---:|
-| Questions | 10 | 10 |
-| Niveau identique | — | 10/10 |
-| Appels d'outils | 0 | 12 |
-| Appels API | 0 | 0 (cache) |
-
-Source : `docs/week_5/tools_comparison.md`. Aucune régression de niveau ; les outils n'ajoutent pas d'appel réseau.
-
-## Rejeu hors ligne
-
-- `python scripts/26_eval_answers.py --offline` : **0 `cache_miss`** sur 41 + 10 questions.
-- Le cache est committed : le résultat est identique sans clé API.
-- La CI exécute les tests hors ligne avec `GROQ_API_KEY` vide.
-
-## Comparaison semaine 4 → semaine 5
-
-| Mesure | Semaine 4 | Semaine 5 |
-|---|---:|---:|
-| Format complet (41 questions) | 87.8 % | 85.4 % |
-| Clés de réponse dans la réponse | 89.5 % | 84.2 % |
-| Clés de réponse dans les passages cités | 89.5 % | 89.5 % |
-| Refus exacts | 95.1 % | 95.1 % |
-| Abstentions exactes | 71.4 % | 71.4 % |
-| Chiffres bloqués | 3 | 1 |
-| H01–H10 étayées (auto) | — | 84.6 % |
-| H01–H10 étayées (humain) | — | 92.3 % |
-| `cache_miss` | 1 (H04) | 0 |
-
-Le léger recul du format (87.8 → 85.4) et des clés dans la réponse (89.5 → 84.2) vient du filtre phrase par phrase : les phrases non étayées sont retirées, y compris lorsqu'elles portaient une clé. Les clés dans les passages cités restent à 89.5 % (la recherche n'a pas régressé) et les chiffres bloqués passent de 3 à 1.
